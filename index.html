@@ -80,10 +80,55 @@
   </div>
 </section>
 
+      <!-- REGOLE -->
+      <section id="viewRules" class="view card rules-container hidden">
+        <h2>Regole del gioco</h2>
+        <p class="rules-intro">Lupus è un gioco di deduzione sociale: il villaggio deve scoprire chi tra i suoi abitanti è un lupo, prima di essere divorato.</p>
+
+        <h3>Come si gioca</h3>
+        <ul>
+          <li><strong>Notte:</strong> tutti chiudono gli occhi. I lupi scelgono una vittima, gli altri ruoli speciali usano il loro potere.</li>
+          <li><strong>Giorno:</strong> il villaggio si risveglia, scopre chi è stato eliminato e discute. Alla fine si vota chi mandare via.</li>
+          <li><strong>Fine:</strong> i lupi vincono se restano tanti quanto gli altri giocatori; il villaggio vince se tutti i lupi sono eliminati.</li>
+        </ul>
+
+        <h3>I ruoli</h3>
+        <ul>
+          <li><strong>Lupo:</strong> mangia tutti gli altri giocatori per vincere la partita.</li>
+          <li><strong>Contadino:</strong> scova tutti i lupi all’interno del villaggio.</li>
+          <li><strong>Comandante:</strong> protegge una persona a sua scelta ogni notte. Può salvare anche se stesso per una notte.</li>
+          <li><strong>Veggente:</strong> scopre i lupi per aiutare il villaggio a eliminarli.</li>
+          <li><strong>Mitomane:</strong> indica un giocatore a sua scelta e ne prende i poteri (vale solo a inizio partita).</li>
+          <li><strong>Strega:</strong> scopre chi è il lupo e resuscita una persona (poteri usabili dalla seconda notte).</li>
+        </ul>
+
+        <h3>Nell’app</h3>
+        <ul>
+          <li>Premi <strong>+</strong> per creare una nuova partita, poi gli amici entrano con il nome della stanza.</li>
+          <li>L’host sceglie i personaggi (il totale deve essere uguale ai giocatori) e assegna i ruoli.</li>
+          <li>Ognuno vede il proprio ruolo sul telefono: non mostrarlo a nessuno!</li>
+        </ul>
+      </section>
+
       <!-- CARTA RUOLO -->
       <section id="viewRoleCard" class="view card hidden"></section>
     </main>
   </div>
+
+  <!-- NAVIGAZIONE FLOATING -->
+  <nav class="floating-nav" aria-label="Navigazione principale">
+    <button id="navHome" class="nav-item active" type="button" aria-label="Home">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>
+      <span>Home</span>
+    </button>
+    <button id="navNew" class="nav-plus" type="button" aria-label="Nuova partita">
+      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+    <button id="navRules" class="nav-item" type="button" aria-label="Regole">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/><path d="M9 8h6M9 12h6"/></svg>
+      <span>Regole</span>
+    </button>
+  </nav>
 
   <script src="./firebase-config.js"></script>
   <script src="./app.js"></script>

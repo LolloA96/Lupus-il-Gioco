@@ -10,6 +10,7 @@ const viewHome = document.getElementById("viewHome");
 const viewRoom = document.getElementById("viewRoom");
 const viewRoles = document.getElementById("viewRoles");
 const viewRoleCard = document.getElementById("viewRoleCard");
+const viewRules = document.getElementById("viewRules");
 
 const btnCreate = document.getElementById("btnCreate");
 const btnJoin = document.getElementById("btnJoin");
@@ -18,10 +19,12 @@ const playerList = document.getElementById("playerList");
 
 // --- FUNZIONE: cambio schermata ---
 function showView(view) {
-  [viewHome, viewRoom, viewRoles, viewRoleCard].forEach(v =>
+  [viewHome, viewRoom, viewRoles, viewRoleCard, viewRules].forEach(v =>
     v.classList.add("hidden")
   );
   view.classList.remove("hidden");
+  updateNavActive(view);
+  window.scrollTo(0, 0);
 }
 
 // helper per disiscrivere onSnapshot
@@ -511,3 +514,29 @@ async function cancelGame() {
 
 // Listener da schermata ROOM (se esistono pulsanti statici)
 document.getElementById("btnCancelGameRoom")?.addEventListener("click", cancelGame);
+// --- NAVIGAZIONE FLOATING (Home / Nuova partita / Regole) ---
+const navHome = document.getElementById("navHome");
+const navNew = document.getElementById("navNew");
+const navRules = document.getElementById("navRules");
+
+function updateNavActive(view) {
+  if (!navHome || !navRules) return;
+  const rules = view === viewRules;
+  navRules.classList.toggle("active", rules);
+  navHome.classList.toggle("active", !rules);
+}
+
+navHome?.addEventListener("click", () => showView(viewHome));
+
+navRules?.addEventListener("click", () => showView(viewRules));
+
+navNew?.addEventListener("click", () => {
+  showView(viewHome);
+  const input = document.getElementById("inputRoomNameCreate");
+  if (input) {
+    input.scrollIntoView({ behavior: "smooth", block: "center" });
+    input.focus({ preventScroll: true });
+  }
+});
+
+updateNavActive(viewHome);
