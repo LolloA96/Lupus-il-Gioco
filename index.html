@@ -2,124 +2,122 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#101f27" />
   <title>Lupus - Gioca con gli amici</title>
 
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="apple-touch-icon" href="icon.png" />
-  <link rel="apple-touch-icon" sizes="152x152" href="icon.png" />
-  <link rel="apple-touch-icon" sizes="169x169" href="icon.png" />
-  <link rel="apple-touch-icon" sizes="190x190" href="icon.png" />
 
-  <link rel="stylesheet" href="style.css" />
-
-  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <!-- Il carattere dei titoli arriva in parallelo, senza bloccare la prima schermata -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap" media="print" onload="this.media='all'" />
+  <link rel="stylesheet" href="style.css?v=63" />
 </head>
-<body>
-  <!-- Popup trasformazione Mitomane -->
-<div id="popupTransform" class="popup hidden">
-  <div class="popup-content">
-    <h2>Trasformazione Mitomane</h2>
-    <p>Scegli il ruolo che vuoi assumere. Questa scelta è irreversibile!</p>
-    <div id="transformChoices" class="transform-choices"></div>
-    <button id="btnClosePopup" class="btn secondary">Chiudi</button>
+<body class="at-home" data-scene="home">
+  <!-- VILLAGGIO: sfondo di tutta la partita, animato da villaggio.js -->
+  <div id="village" class="village" aria-hidden="true">
+    <div class="village-land">
+      <img alt="" data-src="img/villaggio/giorno.webp" class="village-day" />
+      <img alt="" data-src="img/villaggio/notte.webp" class="village-night" />
+      <div class="village-lamp"><img alt="" data-src="img/villaggio/luce-viola.webp" /></div>
+      <div class="village-sky"><span class="village-sun"></span><span class="village-moon"></span></div>
+    </div>
   </div>
-</div>
-  <div id="root" class="root">
-    <header class="app-header">
-      <img src="img/Logo.png" alt="Logo Lupus" class="logo-header" />
-    </header>
 
-    <main class="container">
-      <!-- HOME -->
-      <section id="viewHome" class="home-container">
-        <h1 class="home-title">Benvenuto,</h1>
-        <p class="home-subtitle">Inizia subito una partita</p>
+  <header class="app-header">
+    <img src="img/logo-lupus.webp" alt="Lupus, il gioco" class="logo-header" width="351" height="177" />
+  </header>
 
-        <div class="home-card">
-          <h2 class="home-card-title">Crea una partita</h2>
-          <input type="text" id="inputRoomNameCreate" placeholder="Nome della stanza" />
-          <input type="text" id="inputNameCreate" placeholder="Il tuo nome" />
-          <button id="btnCreate" class="btn primary">Inizia la tua partita</button>
-        </div>
+  <main class="container">
+    <!-- HOME -->
+    <section id="viewHome" class="view home">
+      <h1 class="home-logo"><img src="img/logo-lupus.webp" alt="Lupus, il gioco" width="351" height="177" /></h1>
 
-        <div class="home-card">
-          <h2 class="home-card-title">Entra in una stanza</h2>
-          <input type="text" id="inputRoomId" placeholder="Nome della stanza" />
-          <input type="text" id="inputNameJoin" placeholder="Il tuo nome" />
-          <button id="btnJoin" class="btn primary">Entra nella stanza</button>
-        </div>
-      </section>
+      <div id="homeActions" class="home-actions">
+        <button type="button" id="btnOpenCreate" class="btn primary">Crea una partita</button>
+        <button type="button" id="btnOpenJoin" class="btn glass">Entra in una stanza</button>
+        <button type="button" id="btnOpenRules" class="btn ghost">Come si gioca</button>
+      </div>
+      <p id="homeResume" class="home-actions center hidden" role="status">Rientro nella partita…</p>
 
-      <!-- STANZA -->
-      <section id="viewRoom" class="room-container hidden">
-        <h2 class="room-title">Benvenuto nella stanza</h2>
-        <p class="room-subtitle">Nome della stanza:<br><span id="roomTitle"></span></p>
+      <form id="formJoinLink" class="home-invite hidden">
+        <p class="eyebrow">Ti hanno invitato nella stanza</p>
+        <h2 class="title" id="linkRoomName"></h2>
+        <label for="inputNameLink">Il tuo nome</label>
+        <input type="text" id="inputNameLink" maxlength="16" autocomplete="given-name" enterkeyhint="go" required />
+        <p class="form-error" role="alert"></p>
+        <button class="btn primary">Entra nella stanza</button>
+        <p class="motion-note hidden">L’iPhone ti chiederà l’accesso al movimento: serve solo a far muovere la carta.</p>
+        <button type="button" id="btnLinkBack" class="btn ghost">Non ora</button>
+      </form>
 
-        <ul id="playerList" class="player-list"></ul>
+      <!-- Questi moduli si aprono in un foglio dal basso -->
+      <div class="hidden">
+        <form id="formCreate" class="sheet-form">
+          <label for="inputRoomNameCreate">Nome della stanza</label>
+          <input type="text" id="inputRoomNameCreate" maxlength="24" autocomplete="off" enterkeyhint="next" required />
+          <label for="inputNameCreate">Il tuo nome</label>
+          <input type="text" id="inputNameCreate" maxlength="16" autocomplete="given-name" enterkeyhint="go" required />
+          <p class="form-error" role="alert"></p>
+          <button class="btn primary">Crea la stanza</button>
+          <p class="motion-note hidden">L’iPhone ti chiederà l’accesso al movimento: serve solo a far muovere la carta.</p>
+        </form>
+        <form id="formJoin" class="sheet-form">
+          <label for="inputRoomId">Nome della stanza</label>
+          <input type="text" id="inputRoomId" maxlength="24" autocomplete="off" autocapitalize="none" enterkeyhint="next" required />
+          <label for="inputNameJoin">Il tuo nome</label>
+          <input type="text" id="inputNameJoin" maxlength="16" autocomplete="given-name" enterkeyhint="go" required />
+          <p class="form-error" role="alert"></p>
+          <button class="btn primary">Entra nella stanza</button>
+          <p class="motion-note hidden">L’iPhone ti chiederà l’accesso al movimento: serve solo a far muovere la carta.</p>
+        </form>
+      </div>
+    </section>
 
-        <button id="btnStartGame" class="btn primary room-start-btn">Aggiungi i Personaggi</button>
-
-        <div class="floating-actions">
-          <button id="btnCancelGameRoom" class="btn">Annulla Partita</button>
-        </div>
-      </section>
-
-      <!-- SCELTA PERSONAGGI -->
-<section id="viewRoles" class="view card hidden">
-  <h2>Tutti i personaggi</h2>
-  <p>Scegli i personaggi per la tua partita</p>
-  
-  <div id="rolesContainer" class="roles-grid"></div>
-
-  <!-- Bottoni SEMPRE dentro viewRoles -->
-  <div class="floating-actions">
-    <button id="btnCancelGameRoles" class="btn">Annulla Partita</button>
-    <button id="btnAssignRoles" class="btn primary">Assegna ruoli</button>
-  </div>
-</section>
+    <!-- PARTITA: stanza, scelta ruoli, carta, narratore e finale (riempita da app.js) -->
+    <section id="viewGame" class="view hidden"></section>
 
       <!-- REGOLE -->
-      <section id="viewRules" class="view card rules-container hidden">
+      <section id="viewRules" class="view hidden">
+      <div class="panel rules-container">
         <h2>Regole del gioco</h2>
         <p class="rules-intro">Lupus è un gioco di deduzione sociale: il villaggio deve scoprire chi tra i suoi abitanti è un lupo, prima di essere divorato.</p>
 
         <h3>Come si gioca</h3>
         <ul>
-          <li><strong>Notte:</strong> tutti chiudono gli occhi. I lupi scelgono una vittima, gli altri ruoli speciali usano il loro potere.</li>
+          <li><strong>Notte:</strong> tutti chiudono gli occhi. Il narratore chiama un ruolo alla volta: chi ce l’ha apre gli occhi, indica in silenzio e li richiude.</li>
+          <li><strong>Chi si sveglia:</strong> la prima notte lupi, comandante, veggente e Mitomane. Dalla seconda lupi, comandante, veggente e strega. Il narratore chiama anche i ruoli eliminati, così nessuno capisce chi manca.</li>
           <li><strong>Giorno:</strong> il villaggio si risveglia, scopre chi è stato eliminato e discute. Alla fine si vota chi mandare via.</li>
           <li><strong>Fine:</strong> i lupi vincono se restano tanti quanto gli altri giocatori; il villaggio vince se tutti i lupi sono eliminati.</li>
         </ul>
 
-        <h3>I ruoli</h3>
-        <ul>
-          <li><strong>Lupo:</strong> mangia tutti gli altri giocatori per vincere la partita.</li>
-          <li><strong>Contadino:</strong> scova tutti i lupi all’interno del villaggio.</li>
-          <li><strong>Comandante:</strong> protegge una persona a sua scelta ogni notte. Può salvare anche se stesso per una notte.</li>
-          <li><strong>Veggente:</strong> scopre i lupi per aiutare il villaggio a eliminarli.</li>
-          <li><strong>Mitomane:</strong> indica un giocatore a sua scelta e ne prende i poteri (vale solo a inizio partita).</li>
-          <li><strong>Strega:</strong> scopre chi è il lupo e resuscita una persona (poteri usabili dalla seconda notte).</li>
-        </ul>
-
         <h3>Nell’app</h3>
         <ul>
-          <li>Premi <strong>+</strong> per creare una nuova partita, poi gli amici entrano con il nome della stanza.</li>
-          <li>L’host sceglie i personaggi (il totale deve essere uguale ai giocatori) e assegna i ruoli.</li>
-          <li>Ognuno vede il proprio ruolo sul telefono: non mostrarlo a nessuno!</li>
+          <li><strong>Si gioca dal vivo:</strong> il telefono serve solo per scoprire il ruolo. Poi si posa e ci si guarda in faccia.</li>
+          <li><strong>Entrare:</strong> chi crea la stanza mostra il QR code. Gli altri lo inquadrano e scrivono il nome.</li>
+          <li><strong>Il via:</strong> con il narratore, ognuno tocca «Sono pronto». Quando ci sono tutti il narratore fa iniziare la partita e ognuno guarda la sua carta.</li>
+          <li><strong>La carta:</strong> tieni premuto per vederla, rilascia per nasconderla. Puoi riguardarla quando vuoi.</li>
+          <li><strong>Il narratore:</strong> può farlo chiunque: lo sceglie chi ha creato la stanza, prima di distribuire le carte. Conduce la partita e non riceve un ruolo. L’app gli suggerisce cosa dire e tiene il conto di chi è ancora in gioco.</li>
         </ul>
+      </div>
+
+      <div class="panel rules-container">
+        <h2>I ruoli</h2>
+        <p>Tocca una carta per girarla e scoprire cosa fa.</p>
+        <div id="rulesRoles" class="rule-cards"></div>
+      </div>
       </section>
 
-      <!-- CARTA RUOLO -->
-      <section id="viewRoleCard" class="view card hidden"></section>
-    </main>
-  </div>
+  </main>
 
   <!-- NAVIGAZIONE FLOATING -->
   <nav class="floating-nav" aria-label="Navigazione principale">
+    <div class="tabs">
     <button id="navHome" class="nav-item active" type="button" aria-label="Home">
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>
-      <span>Home</span>
+      <span id="navHomeLabel">Home</span>
     </button>
     <button id="navNew" class="nav-plus" type="button" aria-label="Nuova partita">
       <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -128,9 +126,21 @@
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/><path d="M9 8h6M9 12h6"/></svg>
       <span>Regole</span>
     </button>
+    </div>
   </nav>
 
-  <script src="./firebase-config.js"></script>
-  <script src="./app.js"></script>
+  <dialog id="roleZoom" class="zoom" aria-label="Spiegazione del ruolo"></dialog>
+  <dialog id="dialog" class="dialog"></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script defer src="./villaggio.js?v=63"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
+  <script defer src="./firebase-config.js"></script>
+  <script defer src="./sounds.js?v=63"></script>
+  <script defer src="./movimento.js?v=63"></script>
+  <script defer src="./nomi.js?v=63"></script>
+  <script defer src="./app.js?v=63"></script>
 </body>
 </html>
