@@ -99,7 +99,8 @@ service cloud.firestore {
 
       // --- Host: stanza, inviti, narratore. Non legge le carte e non conduce, se c'è un narratore
       function hostPrepares() {
-        return old().phase == 'lobby' && changed().hasOnly(['narratorId', 'deal'])
+        return old().phase == 'lobby' && changed().hasOnly(['narratorId', 'deal', 'surprises'])
+          && (!('surprises' in changed()) || !('surprises' in new())) // dai Presagi si può solo tornare alla classica
           && (new().narratorId == null || new().narratorId == '' || new().narratorId in new().people);
       }
       function hostRenewsInvite() {

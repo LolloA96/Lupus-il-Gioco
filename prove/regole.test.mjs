@@ -68,6 +68,11 @@ test("imprevisti: la versione si sceglie alla creazione, il numero alla distribu
   for (const surprises of [0, 4, 1.5, "2", deleteField()]) await assertFails(deal({ surprises }));
   await assertFails(deal({}));
   await assertFails(updateDoc(doc(as("x"), R), { surprises: 2 }));
+  await assertFails(updateDoc(doc(as("h"), R), { surprises: 2 }));
+  await assertFails(updateDoc(doc(as("x"), R), { surprises: deleteField() }));
+  await assertSucceeds(updateDoc(doc(as("h"), R), { surprises: deleteField() }));
+  await assertFails(updateDoc(doc(as("h"), R), { surprises: 0 }));
+  await seed(db => setDoc(doc(db, R), base({ surprises: 0 })));
   await assertSucceeds(deal({ surprises: 3 }));
   await seed(db => setDoc(doc(db, R), base())); // nella classica non si aggiungono
   await assertFails(deal({ surprises: 1 }));

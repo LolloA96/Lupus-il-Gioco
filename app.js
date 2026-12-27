@@ -666,7 +666,7 @@ function renderGame() {
   const mine = room.assignments?.[session.playerId];
   if (!myTurn()) cardInsteadOfVote = false;
   const signature = [room.phase, room.round, mine, room.hostId,
-    room.phase === "lobby" && !choosingRoles ? "" : room.narratorId, choosingRoles, turnOnScreen()?.key, myCard()?.omen?.state].join("|");
+    room.phase === "lobby" && !choosingRoles ? "" : room.narratorId, choosingRoles, turnOnScreen()?.key, myCard()?.omen?.state, playsSurprises()].join("|");
   if (signature === gameSignature && refreshGame) return refreshGame();
   gameSignature = signature;
   if (!waitingForStart()) closeRules();
@@ -852,11 +852,16 @@ function surprisePanel(onchange) {
   const minus = el("button", { type: "button", "aria-label": "Togli un imprevisto", onclick: () => change(-1) });
   const plus = el("button", { type: "button", class: "plus", "aria-label": "Aggiungi un imprevisto", onclick: () => change(1) });
   const text = el("p", { class: "note" });
+  // Ripensamento: la stanza, le persone e i personaggi scelti restano
+  const classic = button("Passa alla versione classica", async () => {
+    if (await ask("Passare alla versione classica?", "Si gioca senza imprevisti. La stanza, le persone e i personaggi scelti restano.", "Passa alla classica") && session && room.phase === "lobby") updateRoom({ surprises: DELETE });
+  }, "outline");
   const node = el("div", { class: "panel surprises" },
     el("strong", {}, "Quanti imprevisti?"),
     el("div", { class: "surprise-cards" }, SURPRISES.map(x => el("img", { src: smallImg(x.id), alt: x.label, width: 540, height: 540 }))),
-    el("div", { class: "stepper" }, minus, value, plus), text);
+    el("div", { class: "stepper" }, minus, value, plus), text, classic);
   return { node, refresh() {
+    classic.disabled = !!room.deal;
     const n = chosenSurprises();
     value.textContent = n;
     minus.disabled = n <= 1;

@@ -254,6 +254,7 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .surprise-cards img { display: block; width: 100%; height: auto; border-radius: 7%; }
 .surprises { margin-bottom: 20px; }
 .surprises .stepper { max-width: 200px; margin: 16px auto 12px; }
+.surprises .btn { margin-top: 16px; }
 .surprises .note { margin: 0; text-align: center; }
 .surprise { margin: 20px 0; text-align: center; }
 .surprise-text { max-width: 34ch; margin: 0 auto; font-size: 1.125rem; font-weight: 600; text-wrap: balance; }
