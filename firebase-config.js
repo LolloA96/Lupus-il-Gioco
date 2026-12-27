@@ -2,14 +2,12 @@
 
 // Configurazione del tuo progetto
 const firebaseConfig = {
-  apiKey: "AIzaSyDutZ8hspHoLsZ75tW7JJV9sR6MELQA10Nw",
-  authDomain: "lupus-in-fabula-52ccb.firebaseapp.com",
-  databaseURL: "https://lupus-in-fabula-52ccb-default-rtdb.firebaseio.com",
-  projectId: "lupus-in-fabula-52ccb",
-  storageBucket: "lupus-in-fabula-52ccb.appspot.com",
-  messagingSenderId: "562350608842",
-  appId: "1:562350608842:web:d91c0e0452e4666935bf33",
-  measurementId: "G-SW68SPWZ9G"
+  apiKey: "AIzaSyA8gEy1ql3gSB4XZ6qsz-l9p_5zCDaMBdU",
+  authDomain: "lupus-il-gioco.firebaseapp.com",
+  projectId: "lupus-il-gioco",
+  storageBucket: "lupus-il-gioco.firebasestorage.app",
+  messagingSenderId: "988188257559",
+  appId: "1:988188257559:web:6e473f1d238955974a1b52"
 };
 
 // Inizializza Firebase (usa la variabile globale `firebase` creata dalla CDN)
