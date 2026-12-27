@@ -107,6 +107,17 @@ test("Il morso: lo usa solo il branco quando ha la carta, e solo un contadino di
   await assertFails(updateDoc(doc(as("h"), `${R}/roles/x`), { role: "lupo", since: 2, bitten: 1 }));
 });
 
+test("Doppia Visione: due persone solo se la carta è arrivata alla veggente, una volta sola", async () => {
+  const two = (a, b) => updateDoc(doc(as("v"), `${R}/calls/veggente`), { "picks.v": { ids: [a, b], saved: [] } });
+  await playing("veggente", { room: { surprises: 1 } });
+  await assertFails(two("x", "l1"));
+  await assertSucceeds(updateDoc(doc(as("h"), `${R}/roles/v`), { omen: { key: "100-1-veggente", state: "open" } }));
+  await assertFails(two("x", "x"));
+  await assertFails(two("x", "v"));
+  await assertSucceeds(two("x", "l1"));
+  await assertFails(two("y", "c"));
+});
+
 test("Vendetta: sceglie solo chi è stato eliminato, e solo tra chi lo ha votato", async () => {
   await playing("vendetta", { room: { surprises: 1 }, turn: { omen: "vendetta", out: "x", only: ["y", "l1"] } });
   await assertFails(pick("y", "vendetta", "l1"));

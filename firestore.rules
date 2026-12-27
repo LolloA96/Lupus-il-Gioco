@@ -240,7 +240,7 @@ service cloud.firestore {
             && resource.data.key == turn().key && alive(me())
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['picks'])
             && request.resource.data.picks.diff(resource.data.picks).affectedKeys().hasOnly([me()])
-            && choice().keys().hasOnly(['ids', 'saved', 'bite']) && choice().ids is list && choice().ids.size() <= (role == 'lupo' ? 2 : 1)
+            && choice().keys().hasOnly(['ids', 'saved', 'bite']) && choice().ids is list && choice().ids.size() <= (role in ['lupo', 'veggente'] ? 2 : 1)
             && (role == 'voto' ? goodVote() : holds() && goodPick());
         }
         function goodVote() {
@@ -253,8 +253,10 @@ service cloud.firestore {
             : role == 'comandante' ? choice().ids.size() == 0 || (alive(target()) && !(target() in mine().get('saved', [])))
             : role == 'strega' && !first() ? saves()
             // Veggente, strega e Mitomane scelgono una volta sola: altrimenti proverebbero tutti i nomi
-            : first() && choice().ids.size() == 1 && target() != me() && alive(target());
+            : first() && choice().ids.size() >= 1 && target() != me() && alive(target()) && (choice().ids.size() == 1 || sees(choice().ids[1]));
         }
+        // Una seconda persona solo se alla veggente è arrivata la Doppia Visione
+        function sees(id) { return role == 'veggente' && mine().get('omen', {'key': ''}).key == turn().key && id != target() && id != me() && alive(id); }
         // Due vittime solo con la Luna di sangue; mordere solo se la carta del Morso è arrivata al branco
         function prey(id) { return alive(id) && !(id in mine().pack); }
         function goodHunt() {
