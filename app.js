@@ -210,6 +210,11 @@ async function updateRoom(changes) {
     await roomRef().update(changes);
     return true;
   } catch (err) {
+    // La stanza non c'è più ma questo telefono non se n'era ancora accorto
+    if (err.code === "not-found") {
+      if (session) leaveLocally("La stanza è stata chiusa.");
+      return false;
+    }
     console.error("Errore aggiornamento stanza:", err);
     toast("Connessione non riuscita. Riprova.");
     return false;
