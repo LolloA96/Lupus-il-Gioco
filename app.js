@@ -338,7 +338,7 @@ const nameInputs = ["inputNameCreate", "inputNameJoin", "inputNameLink"].map($);
 function openForm(id) {
   const form = forms[id];
   form.querySelector(".form-error").textContent = "";
-  openDialog(id === "formCreate" ? (withSurprises ? "Versione imprevisti" : "Versione classica") : "Entra in una stanza", "", [], form);
+  openDialog(id === "formCreate" ? (withSurprises ? "Versione Presagi" : "Versione classica") : "Entra in una stanza", "", [], form);
 }
 
 // Prima della stanza si sceglie come giocare
@@ -349,7 +349,7 @@ function chooseVersion() {
   }, el("img", { src: smallImg(art), alt: "", width: 540, height: 540 }), el("span", {}, el("strong", {}, label), el("small", {}, text)));
   openDialog("Come volete giocare?", "", [], el("div", { class: "versions" },
     option(false, "lupo", "Versione classica", "Il gioco di sempre, con o senza narratore."),
-    option(true, "luna-di-sangue", "Versione imprevisti", "Da 1 a 3 eventi a sorpresa durante la partita. Serve un narratore.")));
+    option(true, "luna-di-sangue", "Versione Presagi", "Da 1 a 3 imprevisti cambiano le regole per un turno. Serve un narratore.")));
 }
 $("btnVersion").addEventListener("click", chooseVersion);
 
@@ -534,7 +534,7 @@ function listen() {
     // Quando il mio ruolo è chiamato leggo le scelte di chi è sveglio con me
     const turn = mode === "player" && data.phase === "play" && data.turn, mine = secret.mine;
     const called = turn && turn.role !== "voto" && mine?.round === data.round
-      && (turn.role === "mitomane" ? mine.dealt === "mitomane" : mine.role === turn.role && mine.since <= turn.night) ? turn.key : "";
+      && (turn.role === "vendetta" ? turn.out === me : turn.role === "mitomane" ? mine.dealt === "mitomane" : mine.role === turn.role && mine.since <= turn.night) ? turn.key : "";
     if (called !== callKey) {
       stopCall?.();
       stopCall = null;
@@ -587,7 +587,7 @@ let cardsReady = false;
 function preloadCards() {
   if (cardsReady) return;
   cardsReady = true;
-  const load = () => ["retro", "lupo", "contadino", "contadina", "comandante", "veggente", "mitomane", "strega"].forEach(id => {
+  const load = () => ["retro", "lupo", "contadino", "contadina", "comandante", "veggente", "mitomane", "strega", ...(playsSurprises() ? SURPRISES.map(x => x.id) : [])].forEach(id => {
     const img = new Image();
     img.src = cardImg(id);
   });
@@ -666,7 +666,7 @@ function renderGame() {
   const mine = room.assignments?.[session.playerId];
   if (!myTurn()) cardInsteadOfVote = false;
   const signature = [room.phase, room.round, mine, room.hostId,
-    room.phase === "lobby" && !choosingRoles ? "" : room.narratorId, choosingRoles, turnOnScreen()?.key].join("|");
+    room.phase === "lobby" && !choosingRoles ? "" : room.narratorId, choosingRoles, turnOnScreen()?.key, myCard()?.omen?.state].join("|");
   if (signature === gameSignature && refreshGame) return refreshGame();
   gameSignature = signature;
   if (!waitingForStart()) closeRules();
@@ -795,7 +795,7 @@ function renderLobby() {
       ? "Sei il narratore: condurrai tu la partita."
       : !host
         ? "Aspetta che l’host faccia partire la partita."
-        : lacking ? "Con gli imprevisti serve un narratore."
+        : lacking ? "Nella versione Presagi serve un narratore."
         : toChoose
           ? "Tocca chi farà il narratore."
           : n < MIN_PLAYERS
@@ -806,7 +806,7 @@ function renderLobby() {
   mount(
     el("p", { class: "eyebrow center" }, "Stanza"),
     el("h1", { class: "title center" }, room.roomName),
-    surprising && el("p", { class: "note center" }, "Versione imprevisti"),
+    surprising && el("p", { class: "note center" }, "Versione Presagi"),
     el("div", { class: "panel center" },
       host && qr,
       host && el("p", {}, "Fai inquadrare il codice con la fotocamera del telefono."),
@@ -818,7 +818,7 @@ function renderLobby() {
     host && el("div", { class: "panel" },
       el("label", { class: "row", for: "narratorSwitch" },
         el("span", {}, el("strong", {}, "C’è un narratore"),
-          el("small", {}, `Conduce la partita e non riceve una carta.${surprising ? " Con gli imprevisti serve sempre." : ""}`)),
+          el("small", {}, `Conduce la partita e non riceve una carta.${surprising ? " Nella versione Presagi serve sempre." : ""}`)),
         toggle),
       picker),
     status,
@@ -830,17 +830,20 @@ function renderLobby() {
 
 // --- Imprevisti: si sceglie solo quanti. Quali, in che ordine e in quale notte li sorteggia in segreto il telefono del narratore
 const SURPRISES = [
-  { id: "luna-di-sangue", label: "Luna di sangue" },
-  { id: "morso", label: "Il morso" },
-  { id: "vendetta", label: "Vendetta" }
+  { id: "luna-di-sangue", label: "Luna di sangue", text: "Stanotte il branco può scegliere due vittime. Per colpire due volte, tutti i lupi devono concordare su entrambe le scelte." },
+  { id: "morso", label: "Il morso", text: "Stanotte potete trasformare un Contadino o una Contadina al posto di divorare una vittima. Il nuovo Lupo si unirà alla caccia dalla prossima notte." },
+  { id: "vendetta", label: "Vendetta", text: "Chi viene eliminato con il voto può portare con sé una delle persone che lo hanno votato. Può anche rinunciare." }
 ];
+const surpriseOf = id => SURPRISES.find(x => x.id === id);
+const surpriseCard = (id, small) => el("div", { class: `surprise${small ? " small" : ""}` },
+  el("img", { src: cardImg(id), alt: surpriseOf(id).label, width: 900, height: 900 }), el("p", { class: "surprise-text" }, surpriseOf(id).text));
 const playsSurprises = () => Number.isInteger(room.surprises);
 const suggestedSurprises = n => n >= 12 ? 3 : n >= 8 ? 2 : 1;
 let surpriseCount = null; // null: vale il numero consigliato per quanti siete
 const chosenSurprises = () => surpriseCount ?? suggestedSurprises(players().length);
 function drawSurprises(n, people) {
-  // Una per notte, tra le prime: più si è, più la partita dura
-  const nights = shuffle(Array.from({ length: Math.max(n, Math.floor(people / 4) + 1) }, (_, i) => i + 1)).slice(0, n);
+  // Dal secondo turno, al massimo uno per turno: più si è, più la partita dura
+  const nights = shuffle(Array.from({ length: Math.max(n, Math.ceil(people / 5)) }, (_, i) => i + 2)).slice(0, n);
   return shuffle(SURPRISES.map(x => x.id)).slice(0, n).map((id, i) => ({ id, night: nights[i] }));
 }
 function surprisePanel(onchange) {
@@ -858,7 +861,7 @@ function surprisePanel(onchange) {
     value.textContent = n;
     minus.disabled = n <= 1;
     plus.disabled = n >= SURPRISES.length;
-    text.textContent = `${n === SURPRISES.length ? "Capiteranno tutti e tre" : `Tra questi tre ne ${n === 1 ? "capiterà uno" : "capiteranno due"}, a caso`}. Quando${n > 1 ? " e in che ordine" : ""} è una sorpresa anche per il narratore.`;
+    text.textContent = `${n === SURPRISES.length ? "Capiteranno tutti e tre" : `Tra questi tre ne ${n === 1 ? "capiterà uno" : "capiteranno due"}, a caso`}. Dal secondo turno, uno per turno al massimo: quando${n > 1 ? " e in che ordine" : ""} è una sorpresa anche per il narratore.`;
   } };
 }
 
@@ -1029,7 +1032,11 @@ function holdCard(roleId, note, { onSeen, onClose } = {}) {
 let closeOpenCard = null;
 document.addEventListener("visibilitychange", () => { if (document.hidden) closeOpenCard?.(); });
 
-const changedNote = () => wasMitomane(session.playerId) ? "Eri il Mitomane: giochi con questo ruolo dalla seconda notte. " : "";
+const myCard = () => room.cards?.[session.playerId];
+const changedNote = () => myCard()?.bitten ? "Il Morso ti ha trasformato: cacci con i lupi dalla notte dopo. "
+  : myCard()?.omen?.state === "failed" ? "Il Morso non è riuscito. "
+  : myCard()?.omen?.state === "done" ? "Il Morso è riuscito: dalla prossima notte siete uno in più. "
+  : wasMitomane(session.playerId) ? "Eri il Mitomane: giochi con questo ruolo dalla seconda notte. " : "";
 
 // Le regole in un foglio, senza lasciare la schermata d'attesa. I contenuti sono quelli della pagina Regole:
 // si spostano qui e tornano al loro posto alla chiusura
@@ -1106,9 +1113,28 @@ function renderTable(roleId) {
   const title = el("h1", { class: "title huge center", role: "status" });
   const lead = el("p", { class: "lead center" });
   const alone = !room.narratorId; // senza narratore poteri e orario si gestiscono da qui
+  const omen = el("div", { class: "surprise" });
+  const table = el("div", { class: "table" }, title, lead, omen, holdCard(roleId, changedNote()));
   refreshGame = () => {
     const night = momentNow() === "night";
+    const turn = room.turn;
+    const shown = turn?.role === "presagio" ? turn.omen : "";
     setScene(night ? "night" : "day");
+    if (omen.dataset.id !== shown) {
+      omen.dataset.id = shown;
+      omen.replaceChildren(...(shown ? [el("img", { src: cardImg(shown), alt: "", width: 900, height: 900 })] : []));
+      table.classList.toggle("omen", !!shown);
+    }
+    if (shown) {
+      title.textContent = surpriseOf(shown).label;
+      lead.textContent = surpriseOf(shown).text;
+      return;
+    }
+    if (turn?.role === "vendetta") {
+      title.textContent = "Vendetta";
+      lead.textContent = `${nameOf(turn.out)} può portare con sé una delle persone che lo hanno votato.`;
+      return;
+    }
     title.textContent = night ? "È notte" : "È giorno";
     lead.textContent = night
       ? alone ? "Posa il telefono e chiudi gli occhi." : "Chiudi gli occhi. Quando chiamano il tuo ruolo puoi scegliere anche da qui."
@@ -1121,7 +1147,7 @@ function renderTable(roleId) {
       alone && isHost()
         ? el("button", { type: "button", class: "chip", onclick: openHostSheet }, "Partita")
         : el("button", { type: "button", class: "chip", onclick: leaveRoom }, "Esci")),
-    el("div", { class: "table" }, title, lead, holdCard(roleId, changedNote())));
+    table);
   refreshGame();
 }
 
@@ -1135,7 +1161,7 @@ function myTurn() {
   const turn = room?.turn, me = session?.playerId;
   if (!turn || room.phase !== "play" || !room.people[room.narratorId] || me === room.narratorId) return null;
   const [round, night] = turn.key.split("-").map(Number);
-  return round === room.round && !turn.dead.includes(me) && plays(me, turn.role, night) ? { ...turn, night } : null;
+  return round === room.round && !turn.dead.includes(me) && (turn.role === "vendetta" ? turn.out === me : plays(me, turn.role, night)) ? { ...turn, night } : null;
 }
 // Mentre si vota si può tornare un momento alla propria carta
 let cardInsteadOfVote = false;
@@ -1146,11 +1172,18 @@ const turnOnScreen = () => {
 const swapCardAndVote = () => { cardInsteadOfVote = !cardInsteadOfVote; renderGame(); toTop(); };
 const pickOf = (id, key) => Object.values(room.calls || {}).find(call => call.key === key)?.picks[id] || null;
 const VOTE_KEY = "lupus-vote"; // il proprio voto non si rilegge dal database: lo ricorda il telefono
-// La vittima vale solo se più della metà dei lupi svegli indica la stessa persona
-function agreed(picks, voters) {
+// La vittima vale solo se più della metà dei lupi svegli indica la stessa persona e, con il Morso, la stessa azione.
+// Con la Luna di sangue la seconda vale solo se tutti indicano le stesse due persone
+function packChoice(picks, voters, two) {
   const votes = {};
-  picks.forEach(pick => pick?.ids.forEach(id => { votes[id] = (votes[id] || 0) + 1; }));
-  return Object.keys(votes).find(id => votes[id] * 2 > voters) || null;
+  picks.forEach(pick => {
+    const id = pick?.ids[0], key = `${pick?.bite ? "bite" : "hunt"}/${id}`;
+    if (id) (votes[key] ||= { id, bite: !!pick.bite, n: 0 }).n++;
+  });
+  const won = Object.values(votes).find(vote => vote.n * 2 > voters);
+  if (!won) return { ids: [], bite: false, n: 0 };
+  const second = two && won.n === voters && picks[0].ids[1];
+  return { ...won, ids: [won.id, second && picks.every(pick => pick.ids[1] === second) && second].filter(Boolean) };
 }
 
 // Voti del giorno: esce chi ne ha di più; in parità si rivota solo tra chi ha pareggiato (`only`)
@@ -1176,13 +1209,15 @@ const TURNS = {
   comandante: { ask: "Chi vuoi proteggere?", free: true },
   veggente: { ask: "Chi vuoi scoprire?", confirm: "Scopri chi è" },
   strega: { ask: "Chi credi sia un lupo?", confirm: "Conferma" },
-  mitomane: { ask: "In chi vuoi trasformarti?", confirm: "Trasformati" }
+  mitomane: { ask: "In chi vuoi trasformarti?", confirm: "Trasformati" },
+  vendetta: { ask: "Chi porti con te?", free: true }
 };
 
 function renderTurn() {
   const me = session.playerId;
   let draft = null; // scelta non ancora confermata
-  setScene(myTurn().role === "voto" ? "day" : "night");
+  let biting = null; // con il Morso: se divorare o mordere, finché non si sceglie una persona
+  setScene(["voto", "vendetta"].includes(myTurn().role) ? "day" : "night");
   const send = async pick => {
     const { key, role } = myTurn();
     const before = load(VOTE_KEY);
@@ -1194,7 +1229,9 @@ function renderTurn() {
     if (!turn) return;
     const { key, role, dead, closed } = turn;
     const { ask: question, free, confirm } = TURNS[role];
-    const day = role === "voto";
+    const day = role === "voto", revenge = role === "vendetta";
+    const moon = role === "lupo" && turn.omen === "luna-di-sangue";
+    const bite = role === "lupo" && room.cards?.[me]?.omen?.key === key; // lo sa solo il branco
     const team = dealtPlayers().filter(p => !dead.includes(p.id) && plays(p.id, role, turn.night));
     const myVote = day && load(VOTE_KEY);
     const mine = day ? myVote?.key === key && myVote.ids.length ? myVote : null : pickOf(me, key);
@@ -1203,12 +1240,17 @@ function renderTurn() {
     const answer = room.cards?.[me]?.answer?.key === key ? room.cards[me].answer : null;
     const choose = id => {
       if (!free) { draft = draft === id ? null : id; return refreshGame(); }
+      if (revenge) return send({ ids: [id], saved: [] });
+      if (bite) return send({ ids: mine?.ids.includes(id) ? [] : [id], saved: [], bite: !!(biting ?? mine?.bite) });
+      // Luna di sangue: quando tutti hanno indicato la stessa prima vittima, un altro nome diventa la seconda
+      const first = mine?.ids[0];
+      if (moon && first && first !== id && team.every(p => pickOf(p.id, key)?.ids[0] === first)) return send({ ids: mine.ids[1] === id ? [first] : [first, id], saved: [] });
       send({ ids: mine?.ids.includes(id) ? [] : [id], saved: [] });
     };
     const alive = dealtPlayers().filter(p => !dead.includes(p.id));
     // Il comandante può proteggere ogni persona, anche se stesso, una volta sola
     const saved = role === "comandante" && room.cards?.[me]?.saved || [];
-    const people = role === "lupo" ? alive.filter(p => !isWolf(p.id)) : day ? alive.filter(p => !turn.only?.length || turn.only.includes(p.id)) : role === "comandante" ? alive : alive.filter(p => p.id !== me);
+    const people = revenge ? alive.filter(p => turn.only.includes(p.id)) : role === "lupo" ? alive.filter(p => !isWolf(p.id)) : day ? alive.filter(p => !turn.only?.length || turn.only.includes(p.id)) : role === "comandante" ? alive : alive.filter(p => p.id !== me);
     const count = day && turn.count;
     const spent = id => day ? id === me : saved.includes(id);
     const locked = closed || (!free && !!mine);
@@ -1224,7 +1266,7 @@ function renderTurn() {
       grid = el("div", { class: "news decided", style: since("news", key) }, turn.out && el("p", {}, turn.out === me ? "Esci dal villaggio" : "Esce dal villaggio"),
         el("p", { class: "title huge" }, turn.out ? nameOf(turn.out) : "Nessuno"), el("p", {}, verdictText(count)));
     } else if (closed) {
-      title = day ? "Decide il narratore" : "Ha segnato il narratore";
+      title = day || revenge ? "Decide il narratore" : "Ha segnato il narratore";
     } else if (role === "lupo" && !room.cards?.[me]?.pack) {
       notes.push("Un momento…"); // senza i compagni si rischierebbe di indicarne uno
     } else {
@@ -1234,16 +1276,34 @@ function renderTurn() {
         notes.push(turn.only?.length ? "Scegli solo tra chi ha preso più voti. Votano tutti." : "Discutete prima di votare. Puoi cambiare voto finché manca qualcuno.");
         answers.push(result(`${count.voted === 1 ? "Ha votato" : "Hanno votato"} ${count.voted} su ${count.total}`));
       } else if (saved.length) notes.push(people.every(p => spent(p.id)) ? "Hai già protetto tutti: stanotte non puoi proteggere nessuno." : "In ombra c’è chi hai già protetto.");
+      if (revenge) {
+        notes.push("Puoi scegliere solo tra chi ti ha votato, oppure rinunciare.");
+        answers.push(...(mine ? [result(mine.ids.length ? `Porti con te ${nameOf(mine.ids[0])}` : "Hai rinunciato")] : []));
+        action = button("Rinuncio", () => send({ ids: [], saved: [] }), "outline", { "data-key": "confirm" });
+      }
       if (role === "lupo") {
         const picks = team.map(p => pickOf(p.id, key));
         const chosen = picks.filter(pick => pick?.ids.length).length;
-        const victim = agreed(picks, team.length);
+        const { ids: [victim, second], bite: bites } = packChoice(picks, team.length, moon);
+        const told = pick => `${pick.bite ? "vuole mordere" : "ha scelto"} ${pick.ids.map(nameOf).join(" e ")}`;
+        if (moon) notes.push(surpriseOf(turn.omen).text);
+        if (bite) {
+          title = "";
+          const mode = !!(biting ?? mine?.bite);
+          grid = [surpriseCard("morso", true), biteSwitch(mode, value => {
+            biting = value;
+            if (mine?.ids.length) send({ ids: mine.ids, saved: [], bite: value }); else refreshGame();
+          }), script(mode ? "Chi volete mordere?" : question), grid];
+        }
         if (team.length > 1) {
-          team.forEach((p, i) => { if (p.id !== me && picks[i]?.ids.length) notes.push(`${p.name} ha scelto ${nameOf(picks[i].ids[0])}`); });
-          answers.push(victim ? result(`Maggioranza raggiunta: ${nameOf(victim)}`)
-            : chosen === team.length ? result("Non siete d’accordo: così nessuno viene divorato", true)
+          team.forEach((p, i) => { if (p.id !== me && picks[i]?.ids.length) notes.push(`${p.name} ${told(picks[i])}`); });
+          answers.push(victim ? result(bites ? `Maggioranza raggiunta: mordete ${nameOf(victim)}` : `Maggioranza raggiunta: ${nameOf(victim)}${second ? ` e ${nameOf(second)}` : ""}`)
+            : chosen === team.length ? result(`Non siete d’accordo${bite ? " su chi e come" : ""}: così nessuno viene divorato`, true)
               : result(`${chosen === 1 ? "Ha scelto" : "Hanno scelto"} ${chosen} su ${team.length}: serve la maggioranza`));
-        } else if (victim) answers.push(result(`Hai scelto ${nameOf(victim)}`));
+        } else if (victim) answers.push(result(`${bites ? "Mordi" : "Hai scelto"} ${nameOf(victim)}${second ? ` e ${nameOf(second)}` : ""}`));
+        if (moon && victim && !second && picks.every(pick => pick?.ids[0] === victim)) notes.push(picks.some(pick => pick.ids[1])
+          ? "Sulla seconda vittima dovete essere tutti d’accordo, altrimenti vale solo la prima."
+          : "Siete tutti d’accordo sulla prima: ora potete sceglierne una seconda.");
       }
       if (role === "comandante" && mine?.ids.length) answers.push(result(`Proteggi ${mine.ids[0] === me ? "te stesso" : nameOf(mine.ids[0])}`));
       if (confirm && !mine) {
@@ -1274,21 +1334,27 @@ function renderTurn() {
       }
     }
     mount([
-      el("div", { class: "stage-bar" }, el("p", { class: "eyebrow" }, `${day ? "Giorno" : "Notte"} ${turn.night}`),
+      el("div", { class: "stage-bar" }, el("p", { class: "eyebrow" }, `${day || revenge ? "Giorno" : "Notte"} ${turn.night}`),
         day && el("button", { type: "button", class: "chip", onclick: leaveRoom }, "Esci"),
         day && !closed && el("button", { type: "button", class: "chip", onclick: swapCardAndVote }, "La mia carta")),
       el("div", { class: "stage many turn" },
-        scene || !day && el("div", { class: `role-art ${role === "comandante" && !closed && mine?.ids.length ? "guard" : ""}`, style: since("guard", key + mine?.ids[0]) }, el("img", { src: smallImg(role), alt: "" })),
+        scene || !day && !bite && el("div", { class: `role-art ${role === "comandante" && !closed && mine?.ids.length ? "guard" : ""}`, style: since("guard", key + mine?.ids[0]) }, el("img", { src: smallImg(role), alt: "" })),
         title && script(title),
+        day && turn.omen && el("p", { class: "note center phones" }, `${surpriseOf(turn.omen).label}: ${surpriseOf(turn.omen).text}`),
         notes.map(text => el("p", { class: "note center" }, text)),
         grid,
-        !day && el("p", { class: "note center" }, locked || mine?.ids.length ? "Quando hai finito, chiudi gli occhi." : "Se preferisci, indica in silenzio: segnerà il narratore.")),
+        !day && !revenge && el("p", { class: "note center" }, locked || mine?.ids.length ? "Quando hai finito, chiudi gli occhi." : "Se preferisci, indica in silenzio: segnerà il narratore.")),
       answers,
       action && dock(action)
     ].flat());
   };
   refreshGame();
 }
+
+// Con il Morso il branco decide se cacciare come sempre o trasformare qualcuno
+const biteSwitch = (biting, onpick) => el("div", { class: "chips two" }, [[false, "Divorare"], [true, "Mordere"]].map(([value, label]) => el("button", {
+  type: "button", class: "chip", "data-key": `bite-${value}`, "aria-pressed": String(biting === value), onclick: () => onpick(value)
+}, label)));
 
 async function openHostSheet() {
   const night = momentNow() === "night";
@@ -1388,18 +1454,58 @@ function renderWaiting() {
 
 function newNarrator() {
   return { round: room.round, night: 1, stage: "night", step: 0, dead: [], saved: {}, usedWolves: [], ...emptyNight(), history: [],
-    surprises: playsSurprises() ? drawSurprises(room.surprises, dealtPlayers().length) : [] };
+    omen: null, bitten: [], surprises: playsSurprises() ? drawSurprises(room.surprises, dealtPlayers().length) : [] };
 }
-const emptyNight = () => ({ victim: [], shielded: [], revived: [], checked: [] });
+const emptyNight = () => ({ victim: [], bite: false, shielded: [], revived: [], checked: [] });
+
+// L'imprevisto di questo turno: se non si può applicare resta in attesa e si riprova al turno dopo
+const omenIs = id => narrator.omen === id;
+const omenApplies = id => {
+  const others = alivePlayers().filter(p => !isWolfNow(p.id));
+  return id === "luna-di-sangue" ? others.length > 1 : id === "morso" ? others.some(p => room.assignments[p.id] === "contadino") : true;
+};
+function nextOmen() {
+  const due = (narrator.surprises || []).filter(x => !x.used && x.night <= narrator.night && omenApplies(x.id)).sort((a, b) => a.night - b.night)[0];
+  narrator.omen = due?.id || null;
+  narrator.announced = false;
+  if (due) narrator.surprises = narrator.surprises.map(x => x.id === due.id ? { ...x, used: true } : x);
+}
+// La carta di chi è stato morso si aggiorna un attimo dopo: per la vittoria vale già come lupo
+const isWolfNow = id => room.assignments[id] === "lupo" || !!narrator.bitten?.some(x => x.id === id);
+// All'alba: riesce solo su un contadino non protetto. Il branco non saprà mai perché è fallito
+function resolveBite() {
+  const id = narrator.victim[0];
+  if (!omenIs("morso") || !narrator.bite || !id) return;
+  const done = room.assignments[id] === "contadino" && !narrator.shielded.includes(id);
+  narrator.biteResult = { key: turnKey("lupo"), id, done };
+  if (done) narrator.bitten = [...(narrator.bitten || []), { id, night: narrator.night, since: room.cards[id].since }];
+}
+// Le carte private seguono lo stato del narratore: tornando indietro la trasformazione si annulla da sola
+function biteChanges() {
+  if (!playsSurprises() || !room.cards) return [];
+  const changes = [];
+  Object.entries(room.cards).forEach(([id, card]) => {
+    const bite = narrator.bitten?.find(x => x.id === id);
+    if (bite && !card.bitten) changes.push({ path: ["roles", id], update: { role: "lupo", since: bite.night + 1, bitten: bite.since } });
+    if (!bite && card.bitten) changes.push({ path: ["roles", id], update: { role: "contadino", since: card.bitten, bitten: DELETE } });
+    if (!card.omen) return;
+    const last = narrator.biteResult;
+    const state = last?.key === card.omen.key ? last.done ? "done" : "failed" : "open";
+    if (state !== card.omen.state) changes.push({ path: ["roles", id], update: { omen: { key: card.omen.key, state } } });
+  });
+  return changes;
+}
 
 // Ogni passo si legge ad alta voce. `field` è la scelta da segnare.
 // Prima notte: lupi, comandante, veggente, Mitomane. Dalla seconda: lupi, comandante, veggente, strega.
 // Un ruolo eliminato si chiama lo stesso, con la schermata spenta: tornato in vita, torna attiva
 function nightSteps() {
   const inGame = id => Object.values(room.dealt).includes(id);
+  const moon = omenIs("luna-di-sangue");
   return [
+    moon && { omen: narrator.omen },
     { say: "È notte. Il villaggio si addormenta: chiudete tutti gli occhi." },
-    { role: "lupo", field: "victim", say: "Lupi, aprite gli occhi. Scegliete in silenzio la vostra vittima.", close: "Lupi, chiudete gli occhi.", none: "Avanti senza vittima" },
+    { role: "lupo", field: "victim", say: `Lupi, aprite gli occhi. Scegliete in silenzio la vostra vittima.${moon ? " Se siete tutti d’accordo, indicatene una seconda." : ""}`, close: "Lupi, chiudete gli occhi.", none: "Avanti senza vittima" },
     inGame("comandante") && { role: "comandante", field: "shielded", say: "Comandante, apri gli occhi. Indica chi vuoi proteggere.", close: "Comandante, chiudi gli occhi." },
     inGame("veggente") && { role: "veggente", field: "checked", say: "Veggente, apri gli occhi. Indica chi vuoi scoprire.", close: "Veggente, chiudi gli occhi." },
     narrator.night === 1 && inGame("mitomane") && {
@@ -1418,14 +1524,14 @@ const holders = roleId => dealtPlayers().filter(p => plays(p.id, roleId, narrato
 const mitomane = () => dealtPlayers().find(p => room.dealt[p.id] === "mitomane");
 
 function nightOutcome() {
-  const { victim, shielded, revived } = narrator;
-  const eaten = victim.filter(id => !shielded.includes(id) && !revived.includes(id));
+  const { victim, bite, shielded, revived } = narrator;
+  const eaten = bite ? [] : victim.filter(id => !shielded.includes(id) && !revived.includes(id));
   const back = revived.filter(id => narrator.dead.includes(id));
   return { eaten, back };
 }
 function winnerNow() {
   const alive = alivePlayers();
-  const wolves = alive.filter(p => room.assignments[p.id] === "lupo").length;
+  const wolves = alive.filter(p => isWolfNow(p.id)).length;
   if (wolves === 0) return "villaggio";
   return wolves * 2 >= alive.length ? "lupi" : null;
 }
@@ -1511,18 +1617,25 @@ const turnKey = roleId => `${room.round}-${narrator.night}-${roleId}`;
 const voteKey = () => turnKey("voto") + (narrator.runoff ? "-2" : ""); // il secondo voto riparte da zero
 function currentTurn() {
   const steps = nightSteps();
-  const role = narrator.stage === "night" ? steps[Math.min(narrator.step, steps.length - 1)].role
+  const step = narrator.stage === "night" && steps[Math.min(narrator.step, steps.length - 1)];
+  const { night, dead, omen, vengeance } = narrator;
+  const plain = { night, dead, only: [], out: null, closed: false, count: null };
+  if (step?.omen || toAnnounce()) return { ...plain, key: turnKey("presagio"), role: "presagio", omen };
+  if (narrator.stage === "day" && vengeance && !winnerNow()) return { ...plain, key: turnKey("vendetta"), role: "vendetta", omen, out: narrator.votedOut, only: vengeance.voters, closed: narrator.manual === turnKey("vendetta") };
+  const role = step ? step.role
     : narrator.stage === "day" && !winnerNow() && "voto";
   const out = narrator.verdict ? narrator.votedOut || "" : null; // esito del voto: "" se non esce nessuno
   const key = role === "voto" ? voteKey() : role && turnKey(role);
   // A votazione chiusa il conteggio è quello che ha deciso, anche se intanto arriva un altro voto
   const votes = role === "voto" && (narrator.verdict && narrator.count || countVotes(key, narrator.dead, narrator.runoff));
-  return role ? { key, role, night: narrator.night, dead: narrator.dead, out, only: role === "voto" && narrator.runoff || [], closed: narrator.manual === key, count: votes || null } : null;
+  return role ? { key, role, night: narrator.night, dead: narrator.dead, out, only: role === "voto" && narrator.runoff || [], closed: narrator.manual === key, count: votes || null,
+    ...((role === "voto" && omenIs("vendetta") || role === "lupo" && omenIs("luna-di-sangue")) && { omen }) } : null; // il Morso non si dice a tutti
 }
+const toAnnounce = () => narrator.stage === "day" && omenIs("vendetta") && !narrator.announced && !winnerNow();
 const turnText = turn => turn ? JSON.stringify([turn.key, turn.closed, turn.out, turn.dead, turn.only, turn.count && [Object.entries(turn.count.votes).sort(), turn.count.voted, turn.count.total]]) : "";
 // Cosa scrivere sulle singole carte: ai lupi i compagni, al comandante chi ha già protetto, a veggente e strega la risposta
 function privateChanges(turn) {
-  if (!turn || turn.role === "voto" || !room.cards) return [];
+  if (!turn || ["voto", "presagio", "vendetta"].includes(turn.role) || !room.cards) return [];
   const changes = [];
   const put = (id, field, value) => {
     if (JSON.stringify(room.cards[id]?.[field] ?? null) !== JSON.stringify(value)) changes.push({ path: ["roles", id], update: { [field]: value } });
@@ -1531,6 +1644,7 @@ function privateChanges(turn) {
   const team = turn.role === "lupo" && holders("lupo").map(p => p.id).sort();
   awake.forEach(({ id }) => {
     if (team) put(id, "pack", team);
+    if (team && omenIs("morso") && room.cards[id]?.omen?.key !== turn.key) put(id, "omen", { key: turn.key, state: "open" });
     if (turn.role === "comandante") put(id, "saved", savedBy(id));
     const target = pickOf(id, turn.key)?.ids[0];
     if (!target || turn.closed) return;
@@ -1543,9 +1657,9 @@ function privateChanges(turn) {
 let sharingTurn = false;
 function pendingTurn() {
   const turn = currentTurn();
-  const also = privateChanges(turn);
+  const also = [...privateChanges(turn), ...biteChanges()];
   // La chiamata si apre vuota una volta sola: tornando indietro si ritrovano le scelte già fatte
-  if (turn && room.calls?.[turn.role]?.key !== turn.key) also.push({ path: ["calls", turn.role], set: { key: turn.key, picks: {}, expiresAt: expiry() } });
+  if (turn && turn.role !== "presagio" && room.calls?.[turn.role]?.key !== turn.key) also.push({ path: ["calls", turn.role], set: { key: turn.key, picks: {}, expiresAt: expiry() } });
   const same = turnText(turn) === turnText(room.turn);
   return { also, changes: same ? {} : { turn }, text: same && !also.length ? "" : turnText(turn) + JSON.stringify(also.map(x => [x.path, x.update])) };
 }
@@ -1568,30 +1682,35 @@ function hearPhones(step, awake) {
   const key = turnKey(step.role);
   const picks = awake.map(p => pickOf(p.id, key));
   if (narrator.manual === key || !picks.some(Boolean)) return "";
-  const heard = key + JSON.stringify(picks.map(pick => pick && [pick.ids, pick.saved || []]));
+  const heard = key + JSON.stringify(picks.map(pick => pick && [pick.ids, pick.saved || [], !!pick.bite]));
   const all = field => [...new Set(picks.flatMap(pick => pick?.[field] || []))];
   const alive = id => alivePlayers().some(p => p.id === id);
   const fresh = narrator.heard !== heard;
   if (fresh) {
     narrator.heard = heard;
-    if (step.role === "lupo") narrator.victim = [agreed(picks, awake.length)].filter(id => id && alive(id));
+    if (step.role === "lupo") {
+      const choice = packChoice(picks, awake.length, omenIs("luna-di-sangue"));
+      narrator.victim = choice.ids.filter(alive);
+      narrator.bite = choice.bite && omenIs("morso");
+    }
     else if (step.field) narrator[step.field] = all("ids").filter(alive);
     if (step.witch) narrator.revived = all("saved").filter(isDead).slice(0, freshWolves().length);
     storeNarrator();
   }
   if (step.role !== "lupo") return "Scelta arrivata dal telefono. Puoi cambiarla tu.";
-  const { votes: tally, voted } = wolfVotes(awake), victim = narrator.victim[0];
+  const { voted } = wolfVotes(awake), [victim, second] = narrator.victim, { bite } = narrator;
+  const votesFor = packChoice(picks, awake.length).n;
   // Quando i lupi hanno finito il narratore vede l'esito; può sempre toccare un altro nome
   if (victim || voted === awake.length) return el("div", { class: "fates tally", role: "status", style: since("tally", heard + victim) },
-    fate("lupo", victim ? "I lupi hanno scelto" : "I lupi non sono d’accordo", victim ? [victim] : [],
-      victim ? "" : "split", victim ? `${tally[victim]} ${tally[victim] === 1 ? "voto" : "voti"} su ${awake.length}` : "Non c’è la maggioranza. Se serve, segna tu la vittima."));
-  const votes = awake.map((p, i) => picks[i]?.ids.length ? `${p.name} → ${nameOf(picks[i].ids[0])}` : `${p.name} non ha scelto`).join(", ");
+    fate(bite ? "morso" : "lupo", !victim ? "I lupi non sono d’accordo" : bite ? "I lupi vogliono mordere" : "I lupi hanno scelto", narrator.victim,
+      victim ? "" : "split", victim ? `${votesFor} ${votesFor === 1 ? "voto" : "voti"} su ${awake.length}${second ? ", tutti d’accordo su entrambe" : ""}` : "Non c’è la maggioranza. Se serve, segna tu la vittima."));
+  const votes = awake.map((p, i) => picks[i]?.ids.length ? `${p.name} → ${picks[i].bite ? "morso a " : ""}${nameOf(picks[i].ids[0])}` : `${p.name} non ha scelto`).join(", ");
   return `Dai telefoni: ${votes}. Se gli altri indicano in silenzio, segna tu la vittima.`;
 }
 function wolfVotes(awake) {
   const votes = {};
   let voted = 0;
-  awake.forEach(p => pickOf(p.id, turnKey("lupo"))?.ids.forEach(id => { voted++; votes[id] = (votes[id] || 0) + 1; }));
+  awake.forEach(p => pickOf(p.id, turnKey("lupo"))?.ids.slice(0, 1).forEach(id => { voted++; votes[id] = (votes[id] || 0) + 1; }));
   return { votes, voted };
 }
 
@@ -1616,18 +1735,14 @@ function nightScreen() {
       return [id, isDead(id) ? savedBy(id) : [...new Set([...savedBy(id), ...narrator.shielded.filter(x => !own || own.includes(x))])]];
     }));
     narrator.checked = []; // la scoperta del veggente non deve comparire alla strega
-    if (last) { narrator.stage = "dawn"; narrator.step = 0; } else narrator.step++;
+    if (last) { resolveBite(); narrator.stage = "dawn"; narrator.step = 0; } else narrator.step++;
   });
   const nextLabel = last ? "Sveglia il villaggio" : "Avanti";
+  if (step.omen) return omenScreen("night", next);
   if (!step.role) {
-    const surprise = SURPRISES.find(x => x.id === narrator.surprises?.find(s => s.night === narrator.night)?.id);
     return {
       scene: "night",
-      body: [script(step.say),
-        surprise && el("div", { class: "surprise" },
-          el("p", { class: "eyebrow" }, "Imprevisto"),
-          el("img", { src: cardImg(surprise.id), alt: surprise.label, width: 900, height: 900 }),
-          el("p", { class: "note center" }, "L’effetto è ancora da definire: per ora prosegui come in una notte normale.")), el("div", { class: "cues" }, ambienceCue(), cue("Ululato", Sounds.howl))],
+      body: [script(step.say), el("div", { class: "cues" }, ambienceCue(), cue("Ululato", Sounds.howl))],
       action: button(nextLabel, next, "primary", { "data-key": "next" })
     };
   }
@@ -1685,7 +1800,12 @@ function nightScreen() {
       "aria-label": inPlay.has(face) ? label : `${label}, non in questa partita`, disabled: !inPlay.has(face), onclick: () => { byHand(); copyRole(face); }
     }, el("span", { class: "art" }, el("img", { src: smallImg(face), alt: "", width: 540, height: 540 }))))));
   } else if (awake.length) {
-    const max = step.role === "lupo" ? 1 : awake.length;
+    const pack = step.role === "lupo", moon = pack && omenIs("luna-di-sangue"), bite = pack && omenIs("morso");
+    const max = moon ? 2 : pack ? 1 : awake.length;
+    if (moon) parts.push(el("p", { class: "note center" }, "Luna di sangue: segna la seconda vittima solo se tutti i lupi hanno indicato le stesse due persone."));
+    if (bite) parts.push(surpriseCard("morso", true),
+      el("p", { class: "note center" }, "Non leggerla ad alta voce: i lupi la vedono sul telefono, oppure mostragliela tu. Chi non usa il telefono alza un dito per divorare, due per mordere."),
+      biteSwitch(narrator.bite, value => { byHand(); narrator.bite = value; storeNarrator(); renderNarrator(); }));
     const pick = id => {
       byHand();
       if (step.witch) narrator.revived = []; // cambiando persona indicata si rifà anche la scelta di chi salvare
@@ -1765,7 +1885,8 @@ function dawnScreen() {
   return {
     scene: "dawn",
     body: [
-      script("Si fa giorno. Villaggio, apri gli occhi."),
+      // Si dice a ogni alba dal secondo turno: così nessuno capisce se qualcuno è stato morso
+      script("Si fa giorno. Villaggio, apri gli occhi.", playsSurprises() && narrator.night > 1 && "Prima di parlare, riguardate tutti in segreto la vostra carta."),
       // Un morto e un ritorno in vita hanno lo stesso peso: due riquadri, ognuno con la sua carta
       back.length > 0
         ? el("div", { class: "fates" },
@@ -1774,12 +1895,60 @@ function dawnScreen() {
         : el("div", { class: "news" },
           el("p", {}, eaten.length ? "Questa notte i lupi hanno divorato" : "Questa notte i lupi non hanno divorato"),
           el("p", { class: "title huge" }, eaten.length ? eaten.map(nameOf).join(", ") : "Nessuno")),
+      omenIs("morso") && narrator.biteResult?.key === turnKey("lupo") && el("div", { class: "fates" },
+        fate("morso", narrator.biteResult.done ? "Solo per te: è diventato un Lupo" : "Solo per te: il Morso è fallito su", [narrator.biteResult.id], narrator.biteResult.done ? "" : "split",
+          narrator.biteResult.done ? "Lo legge sulla sua carta. Se non usa il telefono, diglielo senza farti notare." : "Il branco sa solo che non è riuscito. Non dire il perché.")),
       el("div", { class: "cues" }, cue("Gallo", Sounds.rooster))
     ],
     action: button("Passa alla discussione", () => advance(() => {
       narrator.dead = [...new Set([...narrator.dead, ...eaten])].filter(id => !back.includes(id));
       Object.assign(narrator, emptyNight(), { stage: "day" });
     }), "primary", { "data-key": "next" })
+  };
+}
+
+// Luna di sangue e Vendetta: tutti vedono la carta e il narratore legge la regola
+function omenScreen(scene, next) {
+  const { id, label } = surpriseOf(narrator.omen);
+  return {
+    scene,
+    body: [
+      script(`Un imprevisto: ${label}.`),
+      surpriseCard(id),
+      el("p", { class: "note center" }, "Leggi la regola ad alta voce. La carta è comparsa anche su tutti i telefoni.")
+    ],
+    action: button(id === "vendetta" ? "Apri la votazione" : "Avanti", next, "primary", { "data-key": "next" })
+  };
+}
+
+// Vendetta: chi esce sceglie tra chi lo ha votato, prima che si controlli la vittoria
+function vengeanceScreen(goOn) {
+  const out = narrator.votedOut, key = turnKey("vendetta");
+  const { voters, taken } = narrator.vengeance;
+  const set = change => { Object.assign(narrator.vengeance, change); storeNarrator(); renderNarrator(); };
+  const pick = narrator.manual !== key && pickOf(out, key);
+  const heard = pick && key + pick.ids;
+  if (pick && narrator.heard !== heard) {
+    narrator.heard = heard;
+    narrator.vengeance.taken = pick.ids.find(id => voters.includes(id)) || null;
+    storeNarrator();
+    return vengeanceScreen(goOn);
+  }
+  const vote = id => set({ voters: voters.includes(id) ? voters.filter(x => x !== id) : [...voters, id], taken: taken === id ? null : taken });
+  const take = id => { narrator.manual = key; set({ taken: taken === id ? null : id }); };
+  return {
+    scene: "day",
+    body: [
+      script(`${nameOf(out)}, puoi portare con te una delle persone che ti hanno votato. Oppure rinunciare.`),
+      el("h2", { class: "center" }, `Chi ha votato ${nameOf(out)}?`),
+      el("p", { class: "note center" }, "Aggiungi chi ha alzato la mano: i voti dai telefoni ci sono già."),
+      chips(alivePlayers().filter(p => p.id !== out), voters, vote),
+      el("h2", { class: "center" }, "Chi porta con sé?"),
+      pick && el("p", { class: "note center phones", role: "status" }, `Dal telefono: ${pick.ids.length ? nameOf(pick.ids[0]) : "rinuncia"}. Puoi cambiare tu.`),
+      voters.length ? chips(alivePlayers().filter(p => voters.includes(p.id)), [taken], take) : el("p", { class: "note center" }, "Segna prima chi lo ha votato.")
+    ],
+    answers: taken ? [result(`Annuncia: ${nameOf(out)} porta con sé ${nameOf(taken)}`)] : [],
+    action: button(taken ? `Esce anche ${nameOf(taken)}` : "Rinuncia alla Vendetta", goOn, "primary", { "data-key": "next" })
   };
 }
 
@@ -1800,17 +1969,28 @@ function dayScreen() {
   const key = voteKey();
   const runoff = narrator.runoff;
   const count = narrator.verdict && narrator.count || countVotes(key, narrator.dead, runoff);
+  if (toAnnounce()) return omenScreen("day", () => advance(() => { narrator.announced = true; }));
+  const revenge = omenIs("vendetta") && !!narrator.votedOut;
   const goOn = () => advance(() => {
-    if (narrator.votedOut) narrator.dead = [...narrator.dead, narrator.votedOut];
+    if (revenge && !narrator.vengeance) {
+      // Chi ha votato chi: dai telefoni, poi il narratore aggiunge le mani alzate
+      const ballots = Object.fromEntries(alivePlayers().map(p => [p.id, pickOf(p.id, key)?.ids[0]]).filter(([, id]) => id));
+      narrator.vengeance = { ballots, voters: Object.keys(ballots).filter(id => id !== narrator.votedOut && ballots[id] === narrator.votedOut), taken: null };
+      return;
+    }
+    narrator.dead = [...narrator.dead, narrator.votedOut, narrator.vengeance?.taken].filter(Boolean);
+    narrator.vengeance = null;
     narrator.votedOut = null;
     narrator.verdict = false;
     narrator.runoff = null;
     if (winnerNow()) return;
     narrator.night++;
+    nextOmen();
     narrator.stage = "night";
     narrator.step = 0;
     if (narrator.ambience) Sounds.startAmbience();
   });
+  if (narrator.vengeance) return vengeanceScreen(goOn);
   if (narrator.verdict) {
     return {
       scene: "day",
@@ -1821,7 +2001,7 @@ function dayScreen() {
           el("p", { class: "title huge" }, narrator.votedOut ? nameOf(narrator.votedOut) : "Nessuno"),
           el("p", {}, verdictText(count)))
       ],
-      action: button("Avanti", goOn, "primary", { "data-key": "next" })
+      action: button(revenge ? "Passa alla Vendetta" : "Avanti", goOn, "primary", { "data-key": "next" })
     };
   }
   // Hanno votato tutti dal telefono: la votazione si chiude da sola. Tornando indietro decide il narratore
@@ -1882,7 +2062,7 @@ async function openRoles() {
   const list = el("ul", { class: "people" });
   const fill = () => list.replaceChildren(...dealtPlayers().map(p => el("li", { class: isDead(p.id) ? "dead" : "" },
     cardArt(room.assignments[p.id], p, wasMitomane(p.id), { class: "art mini" }),
-    el("span", { class: "person-name" }, p.name, el("small", {}, labelOf(room.assignments[p.id], p) + (wasMitomane(p.id) ? ", era il Mitomane" : ""))),
+    el("span", { class: "person-name" }, p.name, el("small", {}, labelOf(room.assignments[p.id], p) + (wasMitomane(p.id) ? ", era il Mitomane" : "") + (room.cards?.[p.id]?.bitten ? ", trasformato dal Morso" : ""))),
     el("button", {
       type: "button", class: "chip", "aria-label": `${p.name}: ${isDead(p.id) ? "fuori gioco" : "in gioco"}. Cambia stato`,
       onclick: () => { toggleIn("dead", p.id, Infinity); fill(); }
@@ -1970,6 +2150,23 @@ function renderEnd() {
 // ---------------------------------------------------------------- REGOLE: LE CARTE DEI RUOLI
 // Ogni frase è un paragrafo; la parte in evidenza, se c'è, viene prima
 const ROLE_RULES = {
+  "luna-di-sangue": { rules: [
+    ["Prima della notte", "la vedono tutti: il branco può colpire due volte."],
+    ["La prima vittima", "si sceglie a maggioranza, come sempre."],
+    ["Una seconda,", "solo se tutti i lupi in gioco sono d’accordo su entrambe. Altrimenti vale la prima."],
+    ["Il comandante", "può salvare chi ha protetto."]
+  ] },
+  morso: { rules: [
+    ["La vede solo il branco.", "Per quella notte può mordere invece di divorare."],
+    ["Se morde un Contadino o una Contadina,", "diventa Lupo e caccia dalla notte dopo. Lo legge in segreto sulla sua carta."],
+    ["Se la persona è protetta o ha un altro ruolo,", "non succede nulla. Il branco sa solo che è fallito."]
+  ] },
+  vendetta: { rules: [
+    ["Prima del voto", "la vedono tutti."],
+    ["Chi viene eliminato", "può portare con sé una persona tra quelle che lo hanno votato, oppure rinunciare."],
+    ["Se il voto finisce in parità", "e non esce nessuno, l’effetto svanisce."],
+    ["Chi ha vinto", "si controlla solo dopo la sua scelta."]
+  ] },
   lupo: { rules: [
     ["Ogni notte", "sceglie una vittima insieme agli altri lupi, in silenzio."],
     ["Di giorno", "finge di essere uno del villaggio e cerca di far votare qualcun altro."],
@@ -2007,11 +2204,13 @@ const ROLE_RULES = {
 const zoom = $("roleZoom");
 let zoomFrom = null; // la carta toccata, da cui parte e a cui torna quella grande
 
-$("rulesRoles").replaceChildren(...ROLES.map(role => {
+const ruleCards = list => list.map(role => {
   const title = ROLE_RULES[role.id].title || role.label;
   return el("button", { type: "button", class: "rule-card", "aria-label": `${title}: gira la carta`, onclick: e => openRoleCard(role.id, title, e.currentTarget) },
     el("img", { src: smallImg(role.id), alt: "", width: 540, height: 540, loading: "lazy" }));
-}));
+});
+$("rulesRoles").replaceChildren(...ruleCards(ROLES));
+$("rulesSurprises").replaceChildren(...ruleCards(SURPRISES));
 
 // Porta la carta grande esattamente sopra quella piccola
 function placeOnThumb(card) {

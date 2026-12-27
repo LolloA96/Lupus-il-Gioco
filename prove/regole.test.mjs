@@ -74,6 +74,44 @@ test("imprevisti: la versione si sceglie alla creazione, il numero alla distribu
   await assertSucceeds(deal({}));
 });
 
+test("Luna di sangue: la seconda vittima si può indicare solo quella notte", async () => {
+  const two = (uid, a, b) => updateDoc(doc(as(uid), `${R}/calls/lupo`), { [`picks.${uid}`]: { ids: [a, b], saved: [] } });
+  await playing("lupo", { room: { surprises: 1 }, turn: { omen: "luna-di-sangue" } });
+  await assertSucceeds(two("l1", "x", "y"));
+  await assertFails(two("l1", "x", "x"));
+  await assertFails(two("l1", "x", "l2"));
+  await assertFails(updateDoc(doc(as("l1"), `${R}/calls/lupo`), { "picks.l1": { ids: ["x", "y", "c"], saved: [] } }));
+  await playing("lupo");
+  await assertFails(two("l1", "x", "y"));
+  await assertSucceeds(pick("l1", "lupo", "x"));
+});
+
+test("Il morso: lo usa solo il branco quando ha la carta, e solo un contadino diventa lupo", async () => {
+  const bite = uid => updateDoc(doc(as(uid), `${R}/calls/lupo`), { [`picks.${uid}`]: { ids: ["x"], saved: [], bite: true } });
+  await playing("lupo", { room: { surprises: 1 } });
+  await assertFails(bite("l1"));
+  await assertSucceeds(updateDoc(doc(as("h"), `${R}/roles/l1`), { omen: { key: "100-1-lupo", state: "open" } }));
+  await assertSucceeds(bite("l1"));
+  await assertFails(getDoc(doc(as("x"), `${R}/roles/l1`)));
+  await assertFails(getDoc(doc(as("x"), `${R}/calls/lupo`)));
+  await assertFails(updateDoc(doc(as("x"), `${R}/roles/x`), { role: "lupo", since: 2, bitten: 1 }));
+  await assertFails(updateDoc(doc(as("h"), `${R}/roles/v`), { role: "lupo", since: 2, bitten: 1 }));
+  await assertSucceeds(updateDoc(doc(as("h"), `${R}/roles/x`), { role: "lupo", since: 2, bitten: 1 }));
+  await assertSucceeds(updateDoc(doc(as("h"), `${R}/roles/x`), { role: "contadino", since: 1, bitten: deleteField() }));
+  await playing("lupo"); // nella classica il Morso non esiste
+  await assertFails(updateDoc(doc(as("h"), `${R}/roles/x`), { role: "lupo", since: 2, bitten: 1 }));
+});
+
+test("Vendetta: sceglie solo chi è stato eliminato, e solo tra chi lo ha votato", async () => {
+  await playing("vendetta", { room: { surprises: 1 }, turn: { omen: "vendetta", out: "x", only: ["y", "l1"] } });
+  await assertFails(pick("y", "vendetta", "l1"));
+  await assertFails(pick("x", "vendetta", "c"));
+  await assertFails(getDoc(doc(as("y"), `${R}/calls/vendetta`)));
+  await assertSucceeds(getDoc(doc(as("x"), `${R}/calls/vendetta`)));
+  await assertSucceeds(pick("x", "vendetta", "l1"));
+  await assertSucceeds(pick("x", "vendetta", null));
+});
+
 test("creazione: solo a proprio nome, una ogni dieci secondi, senza rubare un nome occupato", async () => {
   const create = (uid, id, extra = {}) => {
     const db = as(uid), b = writeBatch(db);

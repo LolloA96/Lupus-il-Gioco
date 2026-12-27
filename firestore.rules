@@ -198,8 +198,9 @@ service cloud.firestore {
         // Poi le cambia solo il narratore: Mitomane, compagni dei lupi, risposte a veggente e strega
         function updated() {
           return room().narratorId == me() && room().phase == 'play' && resource.data.round == room().round
-            && card().diff(resource.data).affectedKeys().hasOnly(['role', 'since', 'face', 'pack', 'saved', 'answer'])
-            && goodRole(card().role) && (card().role == resource.data.role || card().dealt == 'mitomane');
+            && card().diff(resource.data).affectedKeys().hasOnly(['role', 'since', 'face', 'pack', 'saved', 'answer', 'omen', 'bitten'])
+            && goodRole(card().role) && (card().role == resource.data.role || card().dealt == 'mitomane'
+              || (card().dealt == 'contadino' && card().role in ['contadino', 'lupo'] && 'surprises' in room())); // il Morso
         }
         allow create: if signedIn() && dealt();
         allow update: if signedIn() && (updated() || dealt());
@@ -213,7 +214,7 @@ service cloud.firestore {
         // Il Mitomane trasformato gioca il nuovo ruolo solo dalla notte dopo (`since`)
         function holds() {
           return mine().round == room().round
-            && (role == 'mitomane' ? mine().dealt == 'mitomane' : mine().role == role && mine().since <= turn().night);
+            && (role == 'vendetta' ? turn().out == me() : role == 'mitomane' ? mine().dealt == 'mitomane' : mine().role == role && mine().since <= turn().night);
         }
 
         allow read: if signedIn() && me() in room().people && (room().narratorId == me()
@@ -238,7 +239,7 @@ service cloud.firestore {
             && resource.data.key == turn().key && alive(me())
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['picks'])
             && request.resource.data.picks.diff(resource.data.picks).affectedKeys().hasOnly([me()])
-            && choice().keys().hasOnly(['ids', 'saved']) && choice().ids is list && choice().ids.size() <= 1
+            && choice().keys().hasOnly(['ids', 'saved', 'bite']) && choice().ids is list && choice().ids.size() <= (role == 'lupo' ? 2 : 1)
             && (role == 'voto' ? goodVote() : holds() && goodPick());
         }
         function goodVote() {
@@ -246,11 +247,19 @@ service cloud.firestore {
             || (target() != me() && alive(target()) && (turn().only.size() == 0 || target() in turn().only));
         }
         function goodPick() {
-          return role == 'lupo' ? choice().ids.size() == 0 || (alive(target()) && !(target() in mine().pack))
+          return role == 'lupo' ? goodHunt()
+            : role == 'vendetta' ? choice().ids.size() == 0 || (alive(target()) && target() in turn().only && target() != me())
             : role == 'comandante' ? choice().ids.size() == 0 || (alive(target()) && !(target() in mine().get('saved', [])))
             : role == 'strega' && !first() ? saves()
             // Veggente, strega e Mitomane scelgono una volta sola: altrimenti proverebbero tutti i nomi
             : first() && choice().ids.size() == 1 && target() != me() && alive(target());
+        }
+        // Due vittime solo con la Luna di sangue; mordere solo se la carta del Morso è arrivata al branco
+        function prey(id) { return alive(id) && !(id in mine().pack); }
+        function goodHunt() {
+          return (choice().get('bite', false) == false || mine().get('omen', {'key': ''}).key == turn().key)
+            && (choice().ids.size() == 0 || (prey(target())
+              && (choice().ids.size() == 1 || (turn().get('omen', '') == 'luna-di-sangue' && choice().ids[1] != target() && prey(choice().ids[1])))));
         }
         function saves() {
           return choice().ids == resource.data.picks[me()].ids && choice().saved is list && choice().saved.size() <= 1

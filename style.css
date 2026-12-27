@@ -256,6 +256,13 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .surprises .stepper { max-width: 200px; margin: 16px auto 12px; }
 .surprises .note { margin: 0; text-align: center; }
 .surprise { margin: 20px 0; text-align: center; }
+.surprise-text { max-width: 34ch; margin: 0 auto; font-size: 1.125rem; font-weight: 600; text-wrap: balance; }
+.surprise.small { display: grid; grid-template-columns: 116px 1fr; align-items: center; gap: 14px; margin: 12px 0; text-align: left; }
+.surprise.small .surprise-text { margin: 0; font-size: 1rem; text-wrap: pretty; }
+.surprise.small img { width: 100%; margin: 0; }
+.table .surprise { margin: 0; }
+.table .surprise img { width: min(100%, 38dvh, 300px); margin: 0 auto; }
+.table.omen .flip, .table.omen .secret, .table.omen .hint { display: none; }
 .surprise img { display: block; width: min(100%, 300px); height: auto; margin: 8px auto 12px; border-radius: 7%; }
 .stepper { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
 .stepper button { position: relative; width: 48px; height: 48px; padding: 0; border-radius: 50%; color: var(--cream); cursor: pointer; transition: transform 0.35s var(--bounce), background 0.2s; }
@@ -508,6 +515,7 @@ body:has(.table) .village { background: var(--night); }
 .stage.many > .role-art:not(.big) + .script { grid-column: 2; margin: 0 0 10px; font-size: 1.3125rem; text-align: left; }
 .stage.many .note { margin: 0; }
 .stage.many .chips { margin: 12px 0; }
+.stage .chips.two { grid-template-columns: 1fr 1fr; }
 .finale.many { grid-template-columns: repeat(3, 1fr); gap: 16px 10px; }
 
 .dock {
