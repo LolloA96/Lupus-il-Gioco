@@ -204,12 +204,14 @@ test("chi è fuori gioco non sceglie; il Mitomane trasformato aspetta la notte d
   await assertSucceeds(pick("m", "lupo", "x"));
 });
 
-test("comandante: protegge se stesso una volta sola", async () => {
+test("comandante: protegge ogni persona una volta sola", async () => {
   await playing("comandante");
   await assertSucceeds(pick("c", "comandante", "c"));
-  await seed(db => updateDoc(doc(db, `${R}/roles/c`), { selfSaved: true }));
+  await seed(db => updateDoc(doc(db, `${R}/roles/c`), { saved: ["c", "y"] }));
   await assertFails(pick("c", "comandante", "c"));
+  await assertFails(pick("c", "comandante", "y"));
   await assertSucceeds(pick("c", "comandante", "x"));
+  await assertFails(updateDoc(doc(as("c"), `${R}/roles/c`), { saved: [] }));
 });
 
 test("veggente e Mitomane: una sola scelta, mai se stessi", async () => {

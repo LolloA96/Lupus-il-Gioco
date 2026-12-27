@@ -195,7 +195,7 @@ service cloud.firestore {
         // Poi le cambia solo il narratore: Mitomane, compagni dei lupi, risposte a veggente e strega
         function updated() {
           return room().narratorId == me() && room().phase == 'play' && resource.data.round == room().round
-            && card().diff(resource.data).affectedKeys().hasOnly(['role', 'since', 'face', 'pack', 'selfSaved', 'answer'])
+            && card().diff(resource.data).affectedKeys().hasOnly(['role', 'since', 'face', 'pack', 'saved', 'answer'])
             && goodRole(card().role) && (card().role == resource.data.role || card().dealt == 'mitomane');
         }
         allow create: if signedIn() && dealt();
@@ -244,7 +244,7 @@ service cloud.firestore {
         }
         function goodPick() {
           return role == 'lupo' ? choice().ids.size() == 0 || (alive(target()) && !(target() in mine().pack))
-            : role == 'comandante' ? choice().ids.size() == 0 || (alive(target()) && !(target() == me() && mine().get('selfSaved', false)))
+            : role == 'comandante' ? choice().ids.size() == 0 || (alive(target()) && !(target() in mine().get('saved', [])))
             : role == 'strega' && !first() ? saves()
             // Veggente, strega e Mitomane scelgono una volta sola: altrimenti proverebbero tutti i nomi
             : first() && choice().ids.size() == 1 && target() != me() && alive(target());
