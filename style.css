@@ -78,12 +78,12 @@ small { display: block; color: var(--muted); font-size: 0.875rem; font-weight: 4
 
 /* ---- HOME ---- */
 body { overflow-x: clip; }
-/* Fuori dalla home lo schermo è diviso in due: i contenuti scorrono sopra, la barra ha il suo posto sotto.
-   Così non copre mai niente e su iPhone non si sposta dopo aver chiuso la tastiera */
+/* Fuori dalla home scorre solo .page: la barra è ferma in fondo allo schermo, anche su iPhone dopo la tastiera.
+   I contenuti le passano sotto sfocati e a fine pagina resta sempre lo spazio per vederli tutti */
 html, body { overscroll-behavior: none; }
 body { --bar: 0px; --head: 0px; }
 body:not(.at-home) { --head: calc(98px + env(safe-area-inset-top)); --bar: calc(82px + max(10px, env(safe-area-inset-bottom))); display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden; }
-body:not(.at-home) .page { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: none; padding: var(--head) 0 40px; }
+body:not(.at-home) .page { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: none; padding: var(--head) 0 calc(var(--bar) + 40px); }
 body.narrating, body:has(.view:not(.hidden) > .table) { --head: 0px; }
 body.narrating, body:has(.view:not(.hidden) > :is(.ending:not(.open), .wait-start)) { --bar: 0px; }
 .at-home .app-header, .at-home .floating-nav { display: none; }
@@ -250,7 +250,7 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .sticky-actions {
   position: sticky;
   z-index: 12;
-  bottom: 12px;
+  bottom: calc(var(--bar) + 4px);
   padding: 12px 16px 16px;
   border-radius: 43px; /* pulsante 27 + margine 16 */
 }
@@ -377,8 +377,8 @@ body.narrating .stage, .table { background: linear-gradient(transparent, var(--s
 /* Telefono dei giocatori durante la partita */
 body:has(.view:not(.hidden) > .table) .page { padding-bottom: 0; }
 body:has(.view:not(.hidden) > .table) .app-header { display: none; }
-body:has(.table) #viewGame:not(.hidden) { display: flex; flex-direction: column; min-height: calc(100dvh - var(--bar)); padding-top: calc(16px + env(safe-area-inset-top)); }
-.table { margin: auto calc(50% - 50vw) 0; padding: 90px calc(50vw - 50%) 20px; }
+body:has(.table) #viewGame:not(.hidden) { display: flex; flex-direction: column; min-height: 100dvh; padding-top: calc(16px + env(safe-area-inset-top)); }
+.table { margin: auto calc(50% - 50vw) 0; padding: 90px calc(50vw - 50%) calc(var(--bar) + 20px); }
 /* Il villaggio sale, così case e personaggi restano sopra il titolo; in basso lo copre la sfumatura.
    Sole e luna compensano quasi tutto lo spostamento, così restano sopra le montagne */
 .village > * { transition: translate 1.4s var(--spring); }
@@ -596,9 +596,21 @@ body:has(.view:not(.hidden) > :is(.ending:not(.open), .wait-start)) .floating-na
 .toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
 
 /* ---- NAVIGAZIONE ---- */
-.floating-nav { position: relative; z-index: 20; flex: none; display: flex; justify-content: center; align-items: flex-start; height: var(--bar); padding-top: 10px; background: var(--night); }
-/* I contenuti sfumano appena prima della barra, senza un taglio netto */
-.floating-nav::before { content: ""; position: absolute; inset: -32px 0 100%; pointer-events: none; background: linear-gradient(transparent, var(--night)); }
+.floating-nav { position: absolute; inset: auto 0 0; z-index: 20; display: flex; justify-content: center; align-items: flex-start; height: var(--bar); padding-top: 10px; pointer-events: none; }
+.floating-nav .tabs { pointer-events: auto; }
+/* Vetro sfocato a tutta larghezza: sotto la barra si intravedono i colori, mai i nomi */
+.floating-nav::before {
+  content: "";
+  position: absolute;
+  inset: -44px 0 0;
+  z-index: -1;
+  /* In fondo si chiude nel blu notte: lì qualche browser non applica la sfocatura */
+  background: linear-gradient(transparent, rgba(6, 18, 28, 0.55) 60px, rgba(6, 18, 28, 0.6) calc(100% - 56px), var(--night) calc(100% - 28px));
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-mask-image: linear-gradient(transparent, #000 48px);
+  mask-image: linear-gradient(transparent, #000 48px);
+}
 .tabs { position: relative; display: flex; align-items: center; padding: 4px; border-radius: 32px; }
 /* La pillola scorre sotto la voce attiva */
 .tabs::before {
@@ -622,6 +634,7 @@ body:has(.view:not(.hidden) > :is(.ending:not(.open), .wait-start)) .floating-na
 @media (prefers-reduced-transparency: reduce) {
   .tabs, .dock, .sticky-actions, .stage-bar .chip, .stepper button, .cue, .toast, .dialog { background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .cue[aria-pressed="true"] { background: var(--gold); }
+  .floating-nav::before { background: linear-gradient(transparent, var(--night) 48px); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 @media (prefers-contrast: more) {
   .tabs, .dock, .sticky-actions, .stage-bar .chip, .stepper button, .cue, .toast, .dialog, .panel, .people { background: var(--panel); outline: 1px solid var(--cream); }
