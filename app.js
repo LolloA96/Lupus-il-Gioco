@@ -1406,17 +1406,24 @@ function witchRevive(byHand) {
 
 const result = (text, alert) => el("p", { class: `result ${alert ? "alert" : ""}`, role: "status" }, text);
 
+const fate = (roleId, text, ids, style = "") => el("div", { class: `fate ${style}` },
+  el("img", { src: smallImg(roleId), alt: "", width: 540, height: 540 }),
+  el("div", {}, el("p", {}, text), el("p", { class: "title" }, ids.length ? ids.map(nameOf).join(", ") : "Nessuno")));
+
 function dawnScreen() {
   const { eaten, back } = nightOutcome();
   return {
     scene: "dawn",
     body: [
       script("Si fa giorno. Villaggio, apri gli occhi."),
-      el("div", { class: "news" },
-        el("p", {}, eaten.length ? "Questa notte i lupi hanno divorato" : "Questa notte i lupi non hanno divorato"),
-        el("p", { class: "title huge" }, eaten.length ? eaten.map(nameOf).join(", ") : "Nessuno"),
-        back.length > 0 && el("p", {}, `Grazie alla strega ${back.length > 1 ? "tornano" : "torna"} in vita`),
-        back.length > 0 && el("p", { class: "title huge back" }, back.map(nameOf).join(", "))),
+      // Un morto e un ritorno in vita hanno lo stesso peso: due riquadri, ognuno con la sua carta
+      back.length > 0
+        ? el("div", { class: "fates" },
+          fate("lupo", eaten.length ? "I lupi hanno divorato" : "I lupi non hanno divorato", eaten),
+          fate("strega", `Grazie alla strega ${back.length > 1 ? "tornano" : "torna"} in vita`, back, "back"))
+        : el("div", { class: "news" },
+          el("p", {}, eaten.length ? "Questa notte i lupi hanno divorato" : "Questa notte i lupi non hanno divorato"),
+          el("p", { class: "title huge" }, eaten.length ? eaten.map(nameOf).join(", ") : "Nessuno")),
       el("div", { class: "cues" }, cue("Gallo", Sounds.rooster))
     ],
     action: button("Passa alla discussione", () => advance(() => {
