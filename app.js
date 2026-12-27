@@ -331,6 +331,7 @@ $("btnOpenRules").addEventListener("click", () => showView("rules"));
 
 // ---------------------------------------------------------------- INGRESSO
 let invitedTo = ""; // stanza ricevuta con il link o il QR code
+let heldInvite = null; // invito messo da parte mentre si prova a rientrare in una stanza con lo stesso nome
 const forms = Object.fromEntries(["formCreate", "formJoin", "formJoinLink"].map(id => [id, $(id)]));
 const nameInputs = ["inputNameCreate", "inputNameJoin", "inputNameLink"].map($);
 
@@ -550,9 +551,13 @@ function listen() {
   const stopRoom = ref.onSnapshot({ includeMetadataChanges: true }, doc => {
     // Senza rete la stanza può sembrare inesistente: si aspetta la risposta del server
     if (!doc.exists && doc.metadata.fromCache) return;
-    if (!doc.exists) return leaveLocally("La stanza è stata chiusa.");
+    if (!doc.exists) {
+      heldInvite = null; // l'invito porta a una stanza che non c'è più
+      return leaveLocally("La stanza è stata chiusa.");
+    }
     const data = doc.data({ serverTimestamps: "estimate" });
     if (!data.people?.[me]) return leaveLocally("Non sei più in questa stanza.");
+    heldInvite = null;
     latest = data;
     show();
   }, err => {
@@ -592,6 +597,12 @@ function leaveLocally(message) {
   if ($("dialog").open) $("dialog").close();
   syncNav();
   showView("home");
+  // Il QR era di una stanza nuova con il nome di quella vecchia: si entra da nuovi, non si resta sulla Home
+  if (heldInvite) {
+    const [roomId, code] = heldInvite;
+    heldInvite = null;
+    return showInvite(roomId, code);
+  }
   if (message) toast(message);
 }
 
@@ -2005,13 +2016,17 @@ const welcome = () => {
 if (!resuming) welcome();
 else {
   session = resuming;
+  if (invited) heldInvite = [invited, invitedCode];
   syncNav();
   // Si rientra solo con la propria identità: un id copiato da un altro telefono non basta
   authReady.then(user => {
     if (user?.uid === resuming.playerId) return listen();
     session = null;
+    heldInvite = null;
     save(SESSION_KEY, null);
     welcome();
   });
 }
+// Stesso link con un codice nuovo aperto nella stessa scheda: il browser non ricarica da solo la pagina
+window.addEventListener("hashchange", () => { if (new URLSearchParams(location.search).get("stanza")) location.reload(); });
 showView("home");
