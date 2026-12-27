@@ -103,64 +103,101 @@ function hideSheet() {
   dialog.classList.add("closing");
   sheetTimer = setTimeout(() => dialog.close(), 240);
 }
+let sheetDone = null; // chiude i conti con il foglio precedente, se se ne apre un altro prima che sia sparito
 function openDialog(title, text, choices, extra) {
   const dialog = $("dialog");
+  if (dialog.open) dialog.close();
+  sheetDone?.();
   return new Promise(resolve => {
     let result = null;
     dialog.replaceChildren(
       el("div", { class: "sheet-head" }, el("div", { class: "grabber" }), el("h2", {}, title)),
-      text ? el("p", {}, text) : "",
-      extra || "",
-      ...choices.map(({ label, value, style }) =>
-        button(label, () => { result = value; hideSheet(); }, style))
+      el("div", { class: "sheet-body" },
+        text ? el("p", {}, text) : "",
+        extra || "",
+        ...choices.map(({ label, value, style }) =>
+          button(label, () => { result = value; hideSheet(); }, style))),
+      extra ? el("button", { type: "button", class: "sheet-close", "aria-label": "Chiudi", onclick: hideSheet }, "✕") : ""
     );
-    dialog.onclose = () => {
+    sheetDone = () => {
+      sheetDone = null;
       clearTimeout(sheetTimer);
       sheetTimer = null;
       dialog.classList.remove("closing");
       dialog.style.transform = dialog.style.transition = "";
       resolve(result);
     };
+    // L'avviso di chiusura arriva in ritardo: se nel frattempo si è aperto un altro foglio non lo riguarda
+    dialog.onclose = () => { if (!dialog.open) sheetDone?.(); };
     dialog.showModal();
-    dialog.scrollTop = 0;
   });
 }
 
-// Il foglio segue il dito e si chiude se lo si lancia verso il basso
+// Il foglio segue il dito e si chiude tirandolo giù, dall'intestazione o dal contenuto quando è in cima
 (function sheetGesture() {
   const dialog = $("dialog");
   let drag = null;
+  let touch = null;
   dialog.addEventListener("click", e => {
     const box = dialog.getBoundingClientRect();
     if (e.target === dialog && (e.clientY < box.top || e.clientX < box.left || e.clientX > box.right)) hideSheet();
   });
-  dialog.addEventListener("pointerdown", e => {
-    if (!e.target.closest(".sheet-head") || sheetTimer) return;
+  const grab = (y, time) => {
+    if (sheetTimer) return;
     const current = new DOMMatrix(getComputedStyle(dialog).transform).m42; // riparte da dove si trova ora
-    drag = { start: e.clientY - current, y: current, speed: 0, lastY: e.clientY, lastT: e.timeStamp };
-    dialog.setPointerCapture(e.pointerId);
+    drag = { start: y - current, y: current, speed: 0, lastY: y, lastT: time };
     dialog.style.transition = "none";
-  });
-  dialog.addEventListener("pointermove", e => {
+  };
+  const move = (y, time) => {
     if (!drag) return;
-    const dy = e.clientY - drag.start;
+    const dy = y - drag.start;
     drag.y = dy < 0 ? dy * 0.2 : dy; // verso l'alto oppone resistenza
-    const dt = e.timeStamp - drag.lastT;
-    if (dt > 0) drag.speed = (e.clientY - drag.lastY) / dt;
-    drag.lastY = e.clientY;
-    drag.lastT = e.timeStamp;
+    const dt = time - drag.lastT;
+    if (dt > 0) drag.speed = (y - drag.lastY) / dt;
+    drag.lastY = y;
+    drag.lastT = time;
     dialog.style.transform = `translateY(${drag.y}px)`;
-  });
+  };
   const release = () => {
     if (!drag) return;
     const landing = drag.y + drag.speed * 200;
     drag = null;
     dialog.style.transition = "";
-    if (landing > dialog.offsetHeight / 2) hideSheet();
+    if (landing > Math.min(130, dialog.offsetHeight / 3)) hideSheet();
     else dialog.style.transform = "";
   };
-  dialog.addEventListener("pointerup", release);
-  dialog.addEventListener("pointercancel", release);
+  dialog.addEventListener("pointerdown", e => {
+    if (!e.target.closest(".sheet-head")) return;
+    dialog.setPointerCapture(e.pointerId);
+    grab(e.clientY, e.timeStamp);
+  });
+  dialog.addEventListener("pointermove", e => { if (!touch) move(e.clientY, e.timeStamp); });
+  dialog.addEventListener("pointerup", () => { if (!touch) release(); });
+  dialog.addEventListener("pointercancel", () => { if (!touch) release(); });
+
+  dialog.addEventListener("touchstart", e => {
+    const body = e.target.closest(".sheet-body");
+    touch = body && e.touches.length === 1 ? { body, y: e.touches[0].clientY, x: e.touches[0].clientX, mine: null } : null;
+  }, { passive: true });
+  dialog.addEventListener("touchmove", e => {
+    if (!touch) return;
+    const { clientX: x, clientY: y } = e.touches[0];
+    // Il primo movimento decide: in cima e verso il basso si tira il foglio, altrimenti scorre l'elenco
+    if (touch.mine === null) {
+      if (Math.hypot(x - touch.x, y - touch.y) < 4) return;
+      touch.mine = touch.body.scrollTop <= 0 && y - touch.y > Math.abs(x - touch.x);
+      if (touch.mine) grab(y, e.timeStamp);
+    }
+    if (!touch.mine) return;
+    e.preventDefault();
+    move(y, e.timeStamp);
+  }, { passive: false });
+  const lift = () => {
+    if (touch?.mine) release();
+    touch = null;
+  };
+  dialog.addEventListener("touchend", lift);
+  dialog.addEventListener("touchcancel", lift);
 })();
 const ask = (title, text, label) => openDialog(title, text, [
   { label, value: true, style: "primary" },
@@ -215,6 +252,11 @@ function setScene(name) {
   scene = name;
   applyScene();
 }
+// Nella home scorre la pagina, altrove solo la parte sopra la barra
+function toTop(behavior = "instant") {
+  window.scrollTo(0, 0);
+  $("page").scrollTo({ top: 0, behavior });
+}
 function showView(view) {
   if ($("roleZoom").open) resetRoleCard();
   currentView = view;
@@ -224,7 +266,7 @@ function showView(view) {
   $("viewRules").classList.toggle("hidden", view !== "rules");
   $("navRules").classList.toggle("active", view === "rules");
   $("navHome").classList.toggle("active", view !== "rules");
-  window.scrollTo(0, 0);
+  toTop();
 }
 function syncNav() {
   $("navHomeLabel").textContent = session ? "Partita" : "Home";
@@ -342,6 +384,7 @@ function enterRoom(roomId, playerId, playerName) {
   save(SESSION_KEY, session);
   save(NAME_KEY, playerName);
   rememberName(playerName);
+  document.activeElement?.blur(); // chiude la tastiera prima di cambiare schermata
   hideSheet();
   showInvite(null);
   listen();
@@ -501,7 +544,7 @@ function renderLobby() {
   const host = isHost();
   const list = el("ul", { class: "people" });
   const status = el("p", { class: "lead center" });
-  const start = button("Scegli i personaggi", () => { choosingRoles = true; renderGame(); window.scrollTo(0, 0); });
+  const start = button("Scegli i personaggi", () => { choosingRoles = true; renderGame(); toTop(); });
   const toggle = el("input", {
     type: "checkbox", class: "switch", id: "narratorSwitch",
     onchange: e => updateRoom({ narratorId: e.target.checked ? "" : null })
@@ -730,13 +773,7 @@ async function openRules() {
   if (rulesSheet || $("dialog").open) return;
   rulesSheet = el("div", { class: "rules-sheet" }, [...$("viewRules").children]);
   const closed = openDialog("Regole del gioco", "", [], rulesSheet);
-  $("dialog").classList.add("with-rules");
-  $("dialog").querySelector(".sheet-head").append(el("button", {
-    type: "button", class: "sheet-close", "aria-label": "Chiudi le regole",
-    onpointerdown: e => e.stopPropagation(), onclick: hideSheet // il tocco sulla X non trascina il foglio
-  }, "✕"));
   await closed;
-  $("dialog").classList.remove("with-rules");
   $("viewRules").append(...rulesSheet.children);
   rulesSheet = null;
 }
@@ -961,14 +998,14 @@ function advance(change) {
   change();
   storeNarrator();
   renderNarrator();
-  window.scrollTo(0, 0);
+  toTop();
 }
 function goBack() {
   const history = narrator.history.slice();
   narrator = { ...JSON.parse(history.pop()), history };
   storeNarrator();
   renderNarrator();
-  window.scrollTo(0, 0);
+  toTop();
 }
 
 function chips(people, selected, onpick, blocked = () => false) {
@@ -1077,7 +1114,7 @@ function nightScreen() {
       turnedAt = Date.now();
       storeNarrator();
       renderNarrator();
-      window.scrollTo({ top: 0, behavior: "smooth" }); // in alto si vede la carta che si trasforma
+      toTop("smooth"); // in alto si vede la carta che si trasforma
       const changes = { [`assignments.${me}`]: roleOfFace(face) };
       if (roleOfFace(face) === "contadino") changes[`people.${me}.face`] = { id: face, round: room.round };
       if (!await updateRoom(changes) && narrator) {
@@ -1101,7 +1138,7 @@ function nightScreen() {
     const pick = id => {
       if (step.witch) narrator.revived = []; // cambiando persona indicata si rifà anche la scelta di chi salvare
       toggleIn(step.field, id, max);
-      if (step.witch) window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
+      if (step.witch) $("page").scrollTo({ top: $("page").scrollHeight, behavior: "smooth" });
     };
     // Il comandante può salvare se stesso una volta sola
     const blocked = step.role === "comandante" && awake.length === 1 && narrator.selfSaved
@@ -1317,7 +1354,7 @@ function renderEnd() {
     show.remove();
     ending.classList.add("open");
     ending.append(...roles());
-    window.scrollTo(0, 0);
+    toTop();
     heading.focus({ preventScroll: true });
     // Il titolo sale al suo nuovo posto partendo da dov'era
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) heading.animate(
