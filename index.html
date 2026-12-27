@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <!-- Il carattere dei titoli arriva in parallelo, senza bloccare la prima schermata -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="style.css?v=70" />
+  <link rel="stylesheet" href="style.css?v=73" />
 </head>
 <body class="at-home" data-scene="home">
   <!-- VILLAGGIO: sfondo di tutta la partita, animato da villaggio.js -->
@@ -89,7 +89,9 @@
 
         <h3>Come si gioca</h3>
         <ul>
-          <li><strong>Notte:</strong> tutti chiudono gli occhi. Il narratore chiama un ruolo alla volta: chi ce l’ha apre gli occhi, indica in silenzio e li richiude.</li>
+          <li><strong>Notte:</strong> tutti chiudono gli occhi. Il narratore chiama un ruolo alla volta: chi ce l’ha apre gli occhi, indica in silenzio e li richiude. Chi vuole può scegliere dal suo telefono, che si accende solo quando tocca al suo ruolo.</li>
+          <li><strong>I lupi:</strong> dal telefono la vittima vale solo se la maggioranza dei lupi sceglie la stessa persona. Se non sono d’accordo, quella notte nessuno viene divorato.</li>
+          <li><strong>Il voto:</strong> di giorno si può votare dal telefono: accanto a ogni nome compaiono i voti presi. Quando hanno votato tutti la votazione si chiude ed esce chi ne ha di più. In parità non esce nessuno.</li>
           <li><strong>Chi si sveglia:</strong> la prima notte lupi, comandante, veggente e Mitomane. Dalla seconda lupi, comandante, veggente e strega. Il narratore chiama anche i ruoli eliminati, così nessuno capisce chi manca.</li>
           <li><strong>Giorno:</strong> il villaggio si risveglia, scopre chi è stato eliminato e discute. Alla fine si vota chi mandare via.</li>
           <li><strong>Fine:</strong> i lupi vincono se restano tanti quanto gli altri giocatori; il villaggio vince se tutti i lupi sono eliminati.</li>
@@ -97,11 +99,11 @@
 
         <h3>Nell’app</h3>
         <ul>
-          <li><strong>Si gioca dal vivo:</strong> il telefono serve solo per scoprire il ruolo. Poi si posa e ci si guarda in faccia.</li>
+          <li><strong>Si gioca dal vivo:</strong> il telefono serve per scoprire il ruolo e, se volete, per scegliere di notte e votare di giorno. Per il resto ci si guarda in faccia.</li>
           <li><strong>Entrare:</strong> chi crea la stanza mostra il QR code. Gli altri lo inquadrano e scrivono il nome.</li>
           <li><strong>Il via:</strong> con il narratore, ognuno tocca «Sono pronto». Quando ci sono tutti il narratore fa iniziare la partita e ognuno guarda la sua carta.</li>
           <li><strong>La carta:</strong> tieni premuto per vederla, rilascia per nasconderla. Puoi riguardarla quando vuoi.</li>
-          <li><strong>Il narratore:</strong> può farlo chiunque: lo sceglie chi ha creato la stanza, prima di distribuire le carte. Conduce la partita e non riceve un ruolo. L’app gli suggerisce cosa dire e tiene il conto di chi è ancora in gioco.</li>
+          <li><strong>Il narratore:</strong> può farlo chiunque: lo sceglie chi ha creato la stanza, prima di distribuire le carte. Conduce la partita e non riceve un ruolo. L’app gli suggerisce cosa dire e tiene il conto di chi è ancora in gioco. Vede le scelte fatte dai telefoni e può sempre segnarle o cambiarle lui.</li>
         </ul>
       </div>
 
@@ -114,6 +116,9 @@
 
   </main>
   </div>
+
+  <!-- Pulsanti di chi conduce: hanno un posto loro sotto la pagina, così non coprono mai i nomi -->
+  <div id="lane" class="lane"></div>
 
   <!-- NAVIGAZIONE FLOATING -->
   <nav class="floating-nav" aria-label="Navigazione principale">
@@ -136,14 +141,14 @@
   <dialog id="dialog" class="dialog"></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script defer src="./villaggio.js?v=70"></script>
+  <script defer src="./villaggio.js?v=73"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
   <script defer src="./firebase-config.js"></script>
-  <script defer src="./sounds.js?v=70"></script>
-  <script defer src="./movimento.js?v=70"></script>
-  <script defer src="./nomi.js?v=70"></script>
-  <script defer src="./app.js?v=70"></script>
+  <script defer src="./sounds.js?v=73"></script>
+  <script defer src="./movimento.js?v=73"></script>
+  <script defer src="./nomi.js?v=73"></script>
+  <script defer src="./app.js?v=73"></script>
 </body>
 </html>

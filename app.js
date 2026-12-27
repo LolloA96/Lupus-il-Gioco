@@ -248,7 +248,7 @@ function applyScene() {
   const body = document.body;
   body.dataset.scene = now;
   body.classList.toggle("at-home", currentView === "home");
-  body.classList.toggle("narrating", playing && isNarrator() && inMatch());
+  body.classList.toggle("narrating", playing && ((isNarrator() && inMatch()) || !!turnOnScreen()));
   // Dove ci sono molti contenuti il villaggio si attenua
   $("village").classList.toggle("veil", currentView === "rules" || (now === "dusk" && !waitingForStart()) || (playing && room.phase === "end"));
   if (now === sceneShown) return;
@@ -491,8 +491,9 @@ async function leaveRoom() {
 function renderGame() {
   if (room.narratorId === "") choosingRoles = false; // il narratore è uscito: si torna a sceglierlo
   const mine = room.assignments?.[session.playerId];
+  if (!myTurn()) cardInsteadOfVote = false;
   const signature = [room.phase, room.round, mine, room.hostId,
-    room.phase === "lobby" && !choosingRoles ? "" : room.narratorId, choosingRoles].join("|");
+    room.phase === "lobby" && !choosingRoles ? "" : room.narratorId, choosingRoles, turnOnScreen()?.key].join("|");
   if (signature === gameSignature && refreshGame) return refreshGame();
   gameSignature = signature;
   if (!waitingForStart()) closeRules();
@@ -505,7 +506,7 @@ function renderGame() {
   if (room.phase === "end") return renderEnd();
   if (isNarrator()) return room.phase === "play" ? renderNarrator() : renderWaiting();
   if (!mine) return renderSpectator();
-  if (room.phase === "play") return renderTable(mine);
+  if (room.phase === "play") return turnOnScreen() ? renderTurn() : renderTable(mine);
   setScene("dusk");
   // Se il narratore esce prima del via non c'è più nessuno da aspettare: si passa alle carte
   if (room.phase === "ready" && room.narratorId) return renderReady();
@@ -515,8 +516,11 @@ function renderGame() {
 // Sostituisce la schermata mantenendo il focus sul pulsante appena usato
 function mount(...nodes) {
   const key = document.activeElement?.dataset?.key;
-  $("viewGame").replaceChildren(...nodes.flat().filter(Boolean));
-  if (key) $("viewGame").querySelector(`[data-key="${key}"]`)?.focus({ preventScroll: true });
+  const all = nodes.flat().filter(Boolean);
+  const inLane = node => node.matches(".dock, .result");
+  $("viewGame").replaceChildren(...all.filter(node => !inLane(node)));
+  $("lane").replaceChildren(...all.filter(inLane));
+  if (key) document.querySelector(`#viewGame [data-key="${key}"], #lane [data-key="${key}"]`)?.focus({ preventScroll: true });
 }
 
 function avatar(player, index) {
@@ -845,20 +849,165 @@ function renderMyCard(roleId) {
 function renderTable(roleId) {
   const title = el("h1", { class: "title huge center", role: "status" });
   const lead = el("p", { class: "lead center" });
+  const alone = !room.narratorId; // senza narratore poteri e orario si gestiscono da qui
   refreshGame = () => {
     const night = momentNow() === "night";
     setScene(night ? "night" : "day");
     title.textContent = night ? "È notte" : "È giorno";
-    lead.textContent = night ? "Posa il telefono e chiudi gli occhi." : "Apri gli occhi. Si discute e si vota.";
+    lead.textContent = night
+      ? alone ? "Posa il telefono e chiudi gli occhi." : "Chiudi gli occhi. Quando chiamano il tuo ruolo puoi scegliere anche da qui."
+      : "Apri gli occhi. Si discute e si vota.";
   };
-  const alone = !room.narratorId; // senza narratore poteri e orario si gestiscono da qui
   mount(
     el("div", { class: "stage-bar" }, el("span", { class: "spacer" }),
+      cardInsteadOfVote && el("button", { type: "button", class: "chip", onclick: swapCardAndVote }, "Torna al voto"),
       alone && el("button", { type: "button", class: "chip", onclick: showMyPower }, "Potere"),
       alone && isHost()
         ? el("button", { type: "button", class: "chip", onclick: openHostSheet }, "Partita")
         : el("button", { type: "button", class: "chip", onclick: leaveRoom }, "Esci")),
     el("div", { class: "table" }, title, lead, holdCard(roleId, changedNote())));
+  refreshGame();
+}
+
+// --- Il mio turno di notte: chi vuole sceglie dal telefono, altrimenti indica e segna il narratore.
+// Il telefono scrive solo la propria scelta (people.<id>.pick): a farla valere è sempre il narratore
+// Di giorno il "ruolo" chiamato è "voto" e tocca a tutti i vivi
+const plays = (id, roleId, night) => roleId === "voto" ? !!room.assignments?.[id] : roleId === "mitomane" ? room.dealt?.[id] === "mitomane"
+  : room.assignments?.[id] === roleId && !(night === 1 && wasMitomane(id));
+function myTurn() {
+  const turn = room?.turn, me = session?.playerId;
+  if (!turn || room.phase !== "play" || !room.people[room.narratorId] || me === room.narratorId) return null;
+  const [round, night] = turn.key.split("-").map(Number);
+  return round === room.round && !turn.dead.includes(me) && plays(me, turn.role, night) ? { ...turn, night } : null;
+}
+// Mentre si vota si può tornare un momento alla propria carta
+let cardInsteadOfVote = false;
+const turnOnScreen = () => {
+  const turn = myTurn();
+  return turn && !(cardInsteadOfVote && turn.role === "voto" && !turn.closed) ? turn : null;
+};
+const swapCardAndVote = () => { cardInsteadOfVote = !cardInsteadOfVote; renderGame(); toTop(); };
+const pickOf = (person, key) => person?.pick?.key === key ? person.pick : null;
+// La vittima vale solo se più della metà dei lupi svegli indica la stessa persona
+function agreed(picks, voters) {
+  const votes = {};
+  picks.forEach(pick => pick?.ids.forEach(id => { votes[id] = (votes[id] || 0) + 1; }));
+  return Object.keys(votes).find(id => votes[id] * 2 > voters) || null;
+}
+
+// Voti del giorno: esce chi ne ha di più; in parità non esce nessuno
+function countVotes(key, dead) {
+  const voters = dealtPlayers().filter(p => !dead.includes(p.id));
+  const votes = {};
+  let voted = 0;
+  voters.forEach(p => {
+    const id = pickOf(p, key)?.ids.find(x => !dead.includes(x));
+    if (id) { voted++; votes[id] = (votes[id] || 0) + 1; }
+  });
+  const most = Math.max(0, ...Object.values(votes));
+  const first = Object.keys(votes).filter(id => votes[id] === most);
+  return { votes, voted, total: voters.length, first, out: first.length === 1 ? first[0] : null };
+}
+const verdictText = ({ votes, first }) => first.length > 1
+  ? `Parità tra ${first.map(nameOf).join(" e ")}, con ${votes[first[0]]} ${votes[first[0]] === 1 ? "voto" : "voti"} a testa.`
+  : first.length ? `Ha preso ${votes[first[0]]} ${votes[first[0]] === 1 ? "voto" : "voti"}.` : "";
+
+const TURNS = {
+  voto: { ask: "Chi esce dal villaggio?", free: true },
+  lupo: { ask: "Chi volete divorare?", free: true },
+  comandante: { ask: "Chi vuoi proteggere?", free: true },
+  veggente: { ask: "Chi vuoi scoprire?", confirm: "Scopri chi è" },
+  strega: { ask: "Chi credi sia un lupo?", confirm: "Conferma" },
+  mitomane: { ask: "In chi vuoi trasformarti?", confirm: "Trasformati" }
+};
+
+function renderTurn() {
+  const me = session.playerId;
+  let draft = null; // scelta non ancora confermata
+  setScene(myTurn().role === "voto" ? "day" : "night");
+  const send = pick => updateRoom({ [`people.${me}.pick`]: pick });
+  refreshGame = () => {
+    const turn = myTurn();
+    if (!turn) return;
+    const { key, role, dead, closed } = turn;
+    const { ask: question, free, confirm } = TURNS[role];
+    const team = dealtPlayers().filter(p => !dead.includes(p.id) && plays(p.id, role, turn.night));
+    const mine = pickOf(room.people[me], key);
+    const isWolf = id => room.assignments[id] === "lupo";
+    const choose = id => {
+      if (!free) { draft = draft === id ? null : id; return refreshGame(); }
+      send({ key, ids: mine?.ids.includes(id) ? [] : [id] });
+    };
+    const alive = dealtPlayers().filter(p => !dead.includes(p.id));
+    // Il comandante può proteggere anche se stesso, ma una volta sola
+    const people = role === "lupo" ? alive.filter(p => !isWolf(p.id)) : role === "comandante" || role === "voto" ? alive : alive.filter(p => p.id !== me);
+    const day = role === "voto";
+    const count = day && countVotes(key, dead);
+    const spent = id => day ? id === me : role === "comandante" && team.length === 1 && turn.selfSaved && id === me;
+    const locked = closed || (!free && !!mine);
+    const notes = [], answers = [];
+    let title = question, grid = null, action = null;
+
+    if (locked && role === "mitomane" && wasMitomane(me)) {
+      title = `Ora sei: ${labelOf(room.assignments[me], room.people[me])}`;
+      notes.push("Giocherai con questo ruolo dalla prossima notte.");
+    } else if (day && typeof turn.out === "string") {
+      title = "Il villaggio ha deciso.";
+      grid = el("div", { class: "news" }, turn.out && el("p", {}, turn.out === me ? "Esci dal villaggio" : "Esce dal villaggio"),
+        el("p", { class: "title huge" }, turn.out ? nameOf(turn.out) : "Nessuno"), el("p", {}, verdictText(count)));
+    } else if (closed) {
+      title = day ? "Decide il narratore" : "Ha segnato il narratore";
+    } else {
+      grid = chips(people, mine?.ids || [draft], choose, id => locked || spent(id), count?.votes);
+      if (day) {
+        notes.push("Discutete prima di votare. Puoi cambiare voto finché manca qualcuno.");
+        answers.push(result(`${count.voted === 1 ? "Ha votato" : "Hanno votato"} ${count.voted} su ${count.total}`));
+      } else if (spent(me)) notes.push("Hai già protetto te stesso una volta.");
+      if (role === "lupo") {
+        const picks = team.map(p => pickOf(p, key));
+        const chosen = picks.filter(pick => pick?.ids.length).length;
+        const victim = agreed(picks, team.length);
+        if (team.length > 1) {
+          team.forEach((p, i) => { if (p.id !== me && picks[i]?.ids.length) notes.push(`${p.name} ha scelto ${nameOf(picks[i].ids[0])}`); });
+          answers.push(victim ? result(`Maggioranza raggiunta: ${nameOf(victim)}`)
+            : chosen === team.length ? result("Non siete d’accordo: così nessuno viene divorato", true)
+              : result(`${chosen === 1 ? "Ha scelto" : "Hanno scelto"} ${chosen} su ${team.length}: serve la maggioranza`));
+        } else if (victim) answers.push(result(`Hai scelto ${nameOf(victim)}`));
+      }
+      if (role === "comandante" && mine?.ids.length) answers.push(result(`Proteggi ${mine.ids[0] === me ? "te stesso" : nameOf(mine.ids[0])}`));
+      if (confirm && !mine) {
+        action = button(confirm, () => { if (draft) send({ key, ids: [draft], saved: [] }); }, "primary", { "data-key": "confirm" });
+        action.disabled = !draft;
+      }
+      if (mine && role === "veggente") answers.push(result(`${nameOf(mine.ids[0])} ${isWolf(mine.ids[0]) ? "è un lupo" : "non è un lupo"}`, isWolf(mine.ids[0])));
+      if (mine && role === "mitomane") answers.push(result("Un momento, ti stai trasformando…"));
+      if (mine && role === "strega") {
+        const target = mine.ids[0];
+        const lost = people.length && dealtPlayers().filter(p => dead.includes(p.id));
+        if (!isWolf(target)) answers.push(result(`${nameOf(target)} non è un lupo: stanotte non salvi nessuno`));
+        else if (turn.used.includes(target)) answers.push(result(`${nameOf(target)} ti è già servito: devi scoprire un lupo diverso`));
+        else if (!lost.length) answers.push(result(`${nameOf(target)} è un lupo, ma non c’è nessuno da riportare in vita`));
+        else {
+          title = "Hai indovinato! Chi riporti in vita?";
+          grid = chips(lost, mine.saved || [], id => send({ ...mine, saved: mine.saved?.includes(id) ? [] : [id] }));
+          if (mine.saved?.length) answers.push(result(`Riporti in vita ${nameOf(mine.saved[0])}`));
+        }
+      }
+    }
+    mount([
+      el("div", { class: "stage-bar" }, el("p", { class: "eyebrow" }, `${day ? "Giorno" : "Notte"} ${turn.night}`),
+        day && el("button", { type: "button", class: "chip", onclick: leaveRoom }, "Esci"),
+        day && !closed && el("button", { type: "button", class: "chip", onclick: swapCardAndVote }, "La mia carta")),
+      el("div", { class: "stage many turn" },
+        !day && el("div", { class: "role-art" }, el("img", { src: smallImg(role === "mitomane" && wasMitomane(me) ? faceOf(room.assignments[me], room.people[me]) : role), alt: "" })),
+        script(title),
+        notes.map(text => el("p", { class: "note center" }, text)),
+        grid,
+        !day && el("p", { class: "note center" }, locked || mine?.ids.length ? "Quando hai finito, chiudi gli occhi." : "Se preferisci, indica in silenzio: segnerà il narratore.")),
+      answers,
+      action && dock(action)
+    ].flat());
+  };
   refreshGame();
 }
 
@@ -882,7 +1031,7 @@ function waitingText() {
   if (missing.length <= 3) return `Manca ancora: ${missing.map(p => p.name).join(", ")}.`;
   return `Mancano ancora ${missing.length} giocatori.`;
 }
-const startPlaying = () => updateRoom({ phase: "play", moment: "night" });
+const startPlaying = () => updateRoom({ phase: "play", moment: "night", turn: null });
 const momentNow = () => room.moment || "night";
 
 async function showMyPower() {
@@ -912,6 +1061,7 @@ function renderSpectator() {
 
 // ---------------------------------------------------------------- NARRATORE
 // Barra fissa in basso: indietro e azione principale sempre sotto il pollice
+const manyPlayers = () => dealtPlayers().length > 4; // da qui i nomi vanno su tre colonne e il resto si compatta
 const dock = (main, back) => el("div", { class: "dock" },
   back && el("button", { type: "button", class: "dock-back", "aria-label": "Passo precedente", "data-key": "back", onclick: back }, "←"),
   main);
@@ -924,7 +1074,7 @@ function renderWaiting() {
   const field = before ? "ready" : "seen";
   const title = el("h1", { class: "title huge center" });
   const lead = el("p", { class: "lead center", role: "status" });
-  const list = el("ul", { class: "ready" });
+  const list = el("ul", { class: `ready${manyPlayers() ? " many" : ""}` });
   const begin = before
     ? button("Inizia ora la partita", () => updateRoom({ phase: "reveal" }))
     : button("Inizia la prima notte", startPlaying);
@@ -983,7 +1133,7 @@ function nightSteps() {
 const isDead = id => narrator.dead.includes(id);
 const alivePlayers = () => dealtPlayers().filter(p => !isDead(p.id));
 // Nella prima notte il Mitomane scopre solo chi è diventato: il nuovo ruolo lo gioca dal turno dopo
-const holders = roleId => dealtPlayers().filter(p => room.assignments[p.id] === roleId && !(narrator.night === 1 && wasMitomane(p.id)));
+const holders = roleId => dealtPlayers().filter(p => plays(p.id, roleId, narrator.night));
 // Se il Mitomane ha già copiato qualcuno lo si riconosce dal ruolo ricevuto all'inizio
 const mitomane = () => dealtPlayers().find(p => room.dealt[p.id] === "mitomane");
 
@@ -1017,11 +1167,11 @@ function goBack() {
   toTop();
 }
 
-function chips(people, selected, onpick, blocked = () => false) {
+function chips(people, selected, onpick, blocked = () => false, votes = {}) {
   return el("div", { class: "chips" }, people.map(p => el("button", {
     type: "button", class: "chip", "data-key": `${p.id}-${onpick.name}`,
     "aria-pressed": String(selected.includes(p.id)), disabled: blocked(p.id), onclick: () => onpick(p.id)
-  }, p.name)));
+  }, p.name, votes[p.id] && el("span", { class: "votes", "aria-label": `, voti: ${votes[p.id]}` }, String(votes[p.id])))));
 }
 function toggleIn(field, id, max) {
   const list = narrator[field];
@@ -1042,17 +1192,19 @@ function renderNarrator() {
   const screen = stage === "night" ? nightScreen() : stage === "dawn" ? dawnScreen() : dayScreen();
   setScene(screen.scene);
   shareMoment(stage === "night" ? "night" : "day");
+  shareTurn();
   const steps = stage === "night" ? nightSteps().length : 0;
-  mount(
+  mount([
     el("div", { class: "stage-bar" },
       el("p", { class: "eyebrow" }, `${stage === "night" ? "Notte" : stage === "dawn" ? "Alba" : "Giorno"} ${night}`),
       el("button", { type: "button", class: "chip", "data-key": "sounds", onclick: openSounds }, "Suoni"),
       el("button", { type: "button", class: "chip", "data-key": "roles", onclick: openRoles }, "Ruoli")),
     steps > 0 && el("div", { class: "progress", role: "img", "aria-label": `Passo ${narrator.step + 1} di ${steps}` },
       Array.from({ length: steps }, (_, i) => el("i", { class: i <= narrator.step ? "on" : "" }))),
-    el("div", { class: `stage${screen.off ? " off" : ""}`, "data-moment": `${stage}${night}-${narrator.step}` }, screen.body),
+    el("div", { class: `stage${screen.off ? " off" : ""}${manyPlayers() ? " many" : ""}`, "data-moment": `${stage}${night}-${narrator.step}` }, screen.body),
+    screen.answers, // il responso sta sopra i pulsanti, non sopra i nomi
     dock(screen.action, narrator.history.length > 0 && goBack)
-  );
+  ].flat());
   // L'ingresso animato vale solo quando si cambia passo, non a ogni scelta
   const moment = `${room.round}/${stage}${night}-${narrator.step}`;
   if (moment !== lastMoment) $("viewGame").querySelector(".stage").classList.add("enter");
@@ -1071,6 +1223,48 @@ async function shareMoment(moment) {
   // Il narratore può aver già cambiato passo mentre si salvava
   const wanted = narrator.stage === "night" ? "night" : "day";
   if (wanted !== moment) shareMoment(wanted);
+}
+
+// Ai telefoni si dice solo quale ruolo è chiamato e chi è già fuori gioco: ognuno capisce da sé se tocca a lui
+const turnKey = roleId => `${room.round}-${narrator.night}-${roleId}`;
+function currentTurn() {
+  const steps = nightSteps();
+  const role = narrator.stage === "night" ? steps[Math.min(narrator.step, steps.length - 1)].role
+    : narrator.stage === "day" && !winnerNow() && "voto";
+  const out = narrator.verdict ? narrator.votedOut || "" : null; // esito del voto: "" se non esce nessuno
+  return role ? { key: turnKey(role), role, dead: narrator.dead, out, closed: narrator.manual === turnKey(role), selfSaved: narrator.selfSaved, used: usedWolves() } : null;
+}
+const turnText = turn => turn ? JSON.stringify([turn.key, turn.closed, turn.out, turn.dead, turn.selfSaved, turn.used]) : "";
+let sharingTurn = false;
+async function shareTurn() {
+  const turn = currentTurn();
+  if (sharingTurn || turnText(turn) === turnText(room.turn)) return;
+  sharingTurn = true;
+  const ok = await updateRoom({ turn });
+  sharingTurn = false;
+  // Si riscrive solo se intanto è cambiato passo, mai due volte la stessa cosa
+  if (ok && session && room.phase === "play" && narrator && isNarrator() && turnText(currentTurn()) !== turnText(turn)) shareTurn();
+}
+
+// Le scelte arrivate dai telefoni compilano lo schermo del narratore, finché non segna lui a mano
+function hearPhones(step, awake) {
+  const key = turnKey(step.role);
+  const picks = awake.map(p => pickOf(p, key));
+  if (narrator.manual === key || !picks.some(Boolean)) return "";
+  const heard = key + JSON.stringify(picks.map(pick => pick && [pick.ids, pick.saved || []]));
+  const all = field => [...new Set(picks.flatMap(pick => pick?.[field] || []))];
+  const alive = id => alivePlayers().some(p => p.id === id);
+  const fresh = narrator.heard !== heard;
+  if (fresh) {
+    narrator.heard = heard;
+    if (step.role === "lupo") narrator.victim = [agreed(picks, awake.length)].filter(id => id && alive(id));
+    else if (step.field) narrator[step.field] = all("ids").filter(alive);
+    if (step.witch) narrator.revived = all("saved").filter(isDead).slice(0, freshWolves().length);
+    storeNarrator();
+  }
+  if (step.role !== "lupo") return "Scelta arrivata dal telefono. Puoi cambiarla tu.";
+  const votes = awake.map((p, i) => picks[i]?.ids.length ? `${p.name} → ${nameOf(picks[i].ids[0])}` : `${p.name} non ha scelto`).join(", ");
+  return `Dai telefoni: ${votes}.${narrator.victim.length ? "" : " Non c’è la maggioranza: nessuna vittima, a meno che non la segni tu."}`;
 }
 
 const script = (...lines) => el("div", { class: "script" }, lines.filter(Boolean).map(line => el("p", {}, line)));
@@ -1112,7 +1306,11 @@ function nightScreen() {
       ? `${awake.length > 1 ? "Si svegliano" : "Si sveglia"}: ${awake.map(p => p.name).join(", ")}`
       : `${roleHolders.length ? `${roleHolders.map(p => p.name).join(", ")}: fuori gioco` : "Stanotte non si sveglia nessuno"}. Leggi lo stesso, fai una pausa e vai avanti: così nessuno lo capisce.`)
   ];
+  const answers = [];
   let chosen = false;
+  const byHand = () => { narrator.manual = turnKey(step.role); }; // da qui in poi i telefoni non cambiano più questa scelta
+  const heard = hearPhones(step, awake);
+  if (heard) parts.push(el("p", { class: "note center phones", role: "status" }, heard));
 
   if (step.role === "mitomane" && awake.length) {
     const me = awake[0].id;
@@ -1132,6 +1330,13 @@ function nightScreen() {
         renderNarrator();
       }
     };
+    // Dal telefono il Mitomane indica una persona: qui diventa il ruolo di quella persona
+    const wanted = pickOf(awake[0], turnKey("mitomane"))?.ids[0];
+    const target = wanted && dealtPlayers().find(p => p.id === wanted);
+    if (target && !narrator.copied && narrator.manual !== turnKey("mitomane") && narrator.tried !== wanted) {
+      narrator.tried = wanted;
+      setTimeout(() => { if (session && narrator?.tried === wanted && !narrator.copied) copyRole(faceOf(room.dealt[wanted], target)); });
+    }
     chosen = !!narrator.copied;
     if (chosen) parts.push(result(`${nameOf(me)} ora è: ${FACES[narrator.copied]}`),
       el("p", { class: "note center" }, "Non dirlo a voce: lo legge sul suo telefono. Giocherà con questo ruolo dal prossimo turno."));
@@ -1140,11 +1345,12 @@ function nightScreen() {
     const inPlay = new Set(dealtPlayers().filter(p => p.id !== me).map(p => faceOf(room.dealt[p.id], p)));
     parts.push(el("div", { class: "masks" }, Object.entries(FACES).map(([face, label]) => el("button", {
       type: "button", class: "mask-pick", "data-key": `${face}-copy`, "aria-pressed": String(narrator.copied === face),
-      "aria-label": inPlay.has(face) ? label : `${label}, non in questa partita`, disabled: !inPlay.has(face), onclick: () => copyRole(face)
+      "aria-label": inPlay.has(face) ? label : `${label}, non in questa partita`, disabled: !inPlay.has(face), onclick: () => { byHand(); copyRole(face); }
     }, el("span", { class: "art" }, el("img", { src: smallImg(face), alt: "", width: 540, height: 540 }))))));
   } else if (awake.length) {
     const max = step.role === "lupo" ? 1 : awake.length;
     const pick = id => {
+      byHand();
       if (step.witch) narrator.revived = []; // cambiando persona indicata si rifà anche la scelta di chi salvare
       toggleIn(step.field, id, max);
       if (step.witch) $("page").scrollTo({ top: $("page").scrollHeight, behavior: "smooth" });
@@ -1158,10 +1364,10 @@ function nightScreen() {
     if (step.field === "checked") {
       narrator.checked.forEach(id => {
         const wolf = room.assignments[id] === "lupo";
-        parts.push(result(`${nameOf(id)} ${wolf ? "è un lupo: fai sì con la testa" : "non è un lupo: fai no con la testa"}`, wolf));
+        answers.push(result(`${nameOf(id)} ${wolf ? "è un lupo: fai sì con la testa" : "non è un lupo: fai no con la testa"}`, wolf));
       });
     }
-    if (step.witch) parts.push(...witchRevive());
+    if (step.witch) parts.push(...witchRevive(byHand));
   }
 
   parts.push(el("p", { class: "script-close" }, step.close));
@@ -1170,6 +1376,7 @@ function nightScreen() {
     scene: "night",
     off: !awake.length,
     body: parts,
+    answers,
     action: button(chosen || !step.none || !awake.length ? nextLabel : step.none, next, "primary", { "data-key": "next" })
   };
 }
@@ -1178,7 +1385,7 @@ const usedWolves = () => narrator.usedWolves || [];
 const freshWolves = () => narrator.checked.filter(id => room.assignments[id] === "lupo" && !usedWolves().includes(id));
 
 // Per ogni lupo diverso che scopre la strega salva una persona, scelta tra i morti dei turni precedenti
-function witchRevive() {
+function witchRevive(byHand) {
   const note = text => [el("p", { class: "note center" }, text)];
   if (!narrator.checked.length) return note("Se indovina un lupo, potrà riportare in vita una persona.");
   const found = freshWolves().length;
@@ -1190,7 +1397,7 @@ function witchRevive() {
   return [
     // Istruzione per il narratore, non una frase da leggere: il villaggio non deve capire che ha indovinato
     el("h2", { class: "center" }, "In silenzio, falle indicare chi riportare in vita"),
-    chips(candidates, narrator.revived, id => toggleIn("revived", id, found))
+    chips(candidates, narrator.revived, id => { byHand(); toggleIn("revived", id, found); })
   ];
 }
 
@@ -1205,7 +1412,8 @@ function dawnScreen() {
       el("div", { class: "news" },
         el("p", {}, eaten.length ? "Questa notte i lupi hanno divorato" : "Questa notte i lupi non hanno divorato"),
         el("p", { class: "title huge" }, eaten.length ? eaten.map(nameOf).join(", ") : "Nessuno"),
-        back.length > 0 && el("p", {}, `${back.map(nameOf).join(", ")} torna tra i vivi.`)),
+        back.length > 0 && el("p", {}, `Grazie alla strega ${back.length > 1 ? "tornano" : "torna"} in vita`),
+        back.length > 0 && el("p", { class: "title huge back" }, back.map(nameOf).join(", "))),
       el("div", { class: "cues" }, cue("Gallo", Sounds.rooster))
     ],
     action: button("Passa alla discussione", () => advance(() => {
@@ -1231,7 +1439,46 @@ function dayScreen() {
       action: button("Mostra il finale a tutti", () => finish(winner, narrator.dead), "primary", { "data-key": "next" })
     };
   }
+  const key = turnKey("voto");
+  const count = countVotes(key, narrator.dead);
+  const goOn = () => advance(() => {
+    if (narrator.votedOut) narrator.dead = [...narrator.dead, narrator.votedOut];
+    narrator.votedOut = null;
+    narrator.verdict = false;
+    if (winnerNow()) return;
+    narrator.night++;
+    narrator.stage = "night";
+    narrator.step = 0;
+    if (narrator.ambience) Sounds.startAmbience();
+  });
+  if (narrator.verdict) {
+    return {
+      scene: "day",
+      body: [
+        script("Il villaggio ha deciso."),
+        el("div", { class: "news" },
+          narrator.votedOut && el("p", {}, "Esce dal villaggio"),
+          el("p", { class: "title huge" }, narrator.votedOut ? nameOf(narrator.votedOut) : "Nessuno"),
+          el("p", {}, verdictText(count)))
+      ],
+      action: button("Avanti", goOn, "primary", { "data-key": "next" })
+    };
+  }
+  // Hanno votato tutti dal telefono: la votazione si chiude da sola. Tornando indietro decide il narratore
+  const complete = () => {
+    const now = countVotes(key, narrator.dead);
+    return narrator.manual !== key && now.total > 0 && now.voted === now.total && now;
+  };
+  if (complete()) setTimeout(() => {
+    if (!session || narrator?.stage !== "day" || narrator.verdict || turnKey("voto") !== key) return;
+    const final = complete();
+    if (!final) return;
+    narrator.manual = key;
+    narrator.votedOut = final.out;
+    advance(() => { narrator.verdict = true; });
+  });
   const votedOut = id => {
+    narrator.manual = key; // da qui decide il narratore
     narrator.votedOut = narrator.votedOut === id ? null : id;
     storeNarrator();
     renderNarrator();
@@ -1239,19 +1486,12 @@ function dayScreen() {
   return {
     scene: "day",
     body: [
-      script("Discutete, accusatevi, difendetevi. Poi votate ad alta voce."),
+      script("Discutete, accusatevi, difendetevi. Poi votate."),
       el("p", { class: "note center" }, "Chi esce dal villaggio?"),
-      chips(alivePlayers(), [narrator.votedOut], votedOut)
+      count.voted > 0 && el("p", { class: "note center phones", role: "status" }, `Dai telefoni: ${count.voted === 1 ? "ha votato" : "hanno votato"} ${count.voted} su ${count.total}.`),
+      chips(alivePlayers(), [narrator.votedOut], votedOut, undefined, count.votes)
     ],
-    action: button(narrator.votedOut ? `Esce ${nameOf(narrator.votedOut)}` : "Non esce nessuno", () => advance(() => {
-      if (narrator.votedOut) narrator.dead = [...narrator.dead, narrator.votedOut];
-      narrator.votedOut = null;
-      if (winnerNow()) return;
-      narrator.night++;
-      narrator.stage = "night";
-      narrator.step = 0;
-      if (narrator.ambience) Sounds.startAmbience();
-    }), "primary", { "data-key": "next" })
+    action: button(narrator.votedOut ? `Esce ${nameOf(narrator.votedOut)}` : "Non esce nessuno", goOn, "primary", { "data-key": "next" })
   };
 }
 
@@ -1342,12 +1582,12 @@ function renderEnd() {
 
   const roles = () => [
     el("p", { class: "lead center" }, "Ecco chi erano tutti."),
-    el("ul", { class: "finale" }, list.map((p, i) => el("li", { class: p.dead ? "dead" : "", style: `--i:${i}` },
+    el("ul", { class: `finale${list.length > 6 ? " many" : ""}` }, list.map((p, i) => el("li", { class: p.dead ? "dead" : "", style: `--i:${i}` },
       cardArt(p.dealt, p), // la carta ricevuta all'inizio: il Mitomane torna Mitomane
       el("strong", {}, p.name),
       el("small", {}, [p.dealt !== p.role && `Trasformato in ${labelOf(p.role, p)}`, p.dead && "Fuori gioco"].filter(Boolean).join(" · "))))),
     isHost() ? button("Rigioca con lo stesso gruppo", () => updateRoom({
-      phase: "lobby", createdAt: Date.now(), assignments: DELETE, dealt: DELETE, result: DELETE, moment: DELETE
+      phase: "lobby", createdAt: Date.now(), assignments: DELETE, dealt: DELETE, result: DELETE, moment: DELETE, turn: DELETE
     })) : el("p", { class: "note center" }, "L’host può far partire subito un’altra partita."),
     button(isHost() ? "Chiudi la stanza" : "Esci dalla stanza", leaveRoom, "ghost")
   ];
