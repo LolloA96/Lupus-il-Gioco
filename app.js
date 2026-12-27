@@ -889,7 +889,8 @@ async function dealOnRequest() {
 }
 
 // --- La mia carta: visibile solo mentre si tiene premuto
-function holdCard(roleId, note, onSeen) {
+const SEEN_AFTER = 400; // ms: il tempo perché la carta si giri e il ruolo si legga
+function holdCard(roleId, note, { onSeen, onClose } = {}) {
   const role = roleOf(roleId);
   const me = room.people[session.playerId];
   const hint = el("p", { class: "hint" }, "Tieni premuto per scoprire chi sei");
@@ -903,7 +904,7 @@ function holdCard(roleId, note, onSeen) {
     el("span", { class: "touch" }));
   const inner = card.querySelector(".flip-inner");
   Tilt.attach(card, card.firstChild);
-  let openedAt = 0;
+  let openedAt = 0, seenTimer = 0;
 
   // Ferma l'invito animato: la carta riparte dall'inclinazione in cui si trova, senza scatti
   const stopInvite = () => {
@@ -918,6 +919,7 @@ function holdCard(roleId, note, onSeen) {
   const open = () => {
     if (openedAt) return;
     openedAt = Date.now();
+    seenTimer = setTimeout(() => onSeen?.(), SEEN_AFTER);
     stopInvite();
     card.classList.add("open");
     hint.classList.add("hidden");
@@ -928,12 +930,13 @@ function holdCard(roleId, note, onSeen) {
     if (!openedAt) return;
     const seenFor = Date.now() - openedAt;
     openedAt = 0;
+    clearTimeout(seenTimer);
     card.classList.remove("open");
     hint.classList.remove("hidden");
     secret.replaceChildren();
-    if (seenFor > 400) {
+    if (seenFor >= SEEN_AFTER) {
       hint.textContent = "Tieni premuto per rivederla";
-      return onSeen?.();
+      return onClose?.();
     }
     // Tocco troppo breve: si spiega meglio il gesto e riparte l'invito
     hint.textContent = "Non staccare il dito: tieni premuto";
@@ -999,28 +1002,32 @@ function renderReady() {
   refreshGame();
 }
 
-// La partita è iniziata: si scopre la carta e si conferma
+// La partita è iniziata: girare la carta basta, la conferma parte da sola e arriva al narratore
 function renderMyCard(roleId) {
   const hasSeen = () => room.people[session.playerId].seen === room.round;
   const title = el("h1", { class: "title center" });
   const lead = el("p", { class: "lead center" });
-  const seen = button("Ho visto il mio ruolo", async () => {
-    seen.disabled = true;
-    if (!await updateRoom({ [`seen.${session.playerId}`]: room.round })) seen.disabled = false;
-  }, "primary", { disabled: true });
+  let sending = false;
+  const confirm = async () => {
+    if (sending || hasSeen()) return;
+    sending = true;
+    await updateRoom({ [`seen.${session.playerId}`]: room.round }); // se la rete manca si riprova al prossimo giro della carta
+    sending = false;
+  };
   const begin = isHost() && !room.narratorId && button("", startPlaying); // altrimenti inizia il narratore
 
+  const hold = holdCard(roleId, changedNote(), { onSeen: confirm, onClose: () => refreshGame?.() });
   refreshGame = () => {
+    if (hold.querySelector(".flip.open")) return; // niente si sposta mentre si guarda la carta
     const done = hasSeen();
     title.textContent = done ? "Tutto pronto" : "La tua carta";
     lead.textContent = done ? waitingText() : "Assicurati che nessuno stia guardando.";
-    seen.classList.toggle("hidden", done);
     if (begin) {
       begin.classList.toggle("hidden", !done);
       begin.textContent = missingPlayers().length ? "Inizia comunque" : "Inizia la partita";
     }
   };
-  mount(title, lead, holdCard(roleId, changedNote(), () => { seen.disabled = false; }), seen, begin,
+  mount(title, lead, begin, hold,
     button(isHost() ? "Chiudi la stanza" : "Esci dalla stanza", leaveRoom, "ghost"));
   refreshGame();
 }
