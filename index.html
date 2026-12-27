@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <!-- Il carattere dei titoli arriva in parallelo, senza bloccare la prima schermata -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="style.css?v=73" />
+  <link rel="stylesheet" href="style.css?v=74" />
 </head>
 <body class="at-home" data-scene="home">
   <!-- VILLAGGIO: sfondo di tutta la partita, animato da villaggio.js -->
@@ -91,7 +91,7 @@
         <ul>
           <li><strong>Notte:</strong> tutti chiudono gli occhi. Il narratore chiama un ruolo alla volta: chi ce l’ha apre gli occhi, indica in silenzio e li richiude. Chi vuole può scegliere dal suo telefono, che si accende solo quando tocca al suo ruolo.</li>
           <li><strong>I lupi:</strong> dal telefono la vittima vale solo se la maggioranza dei lupi sceglie la stessa persona. Se non sono d’accordo, quella notte nessuno viene divorato.</li>
-          <li><strong>Il voto:</strong> di giorno si può votare dal telefono: accanto a ogni nome compaiono i voti presi. Quando hanno votato tutti la votazione si chiude ed esce chi ne ha di più. In parità non esce nessuno.</li>
+          <li><strong>Il voto:</strong> di giorno si può votare dal telefono: accanto a ogni nome compaiono i voti presi. Quando hanno votato tutti la votazione si chiude ed esce chi ne ha di più. In parità si vota una seconda volta, solo tra chi ha pareggiato. Se è di nuovo parità, non esce nessuno.</li>
           <li><strong>Chi si sveglia:</strong> la prima notte lupi, comandante, veggente e Mitomane. Dalla seconda lupi, comandante, veggente e strega. Il narratore chiama anche i ruoli eliminati, così nessuno capisce chi manca.</li>
           <li><strong>Giorno:</strong> il villaggio si risveglia, scopre chi è stato eliminato e discute. Alla fine si vota chi mandare via.</li>
           <li><strong>Fine:</strong> i lupi vincono se restano tanti quanto gli altri giocatori; il villaggio vince se tutti i lupi sono eliminati.</li>
@@ -141,14 +141,14 @@
   <dialog id="dialog" class="dialog"></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script defer src="./villaggio.js?v=73"></script>
+  <script defer src="./villaggio.js?v=74"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
   <script defer src="./firebase-config.js"></script>
-  <script defer src="./sounds.js?v=73"></script>
-  <script defer src="./movimento.js?v=73"></script>
-  <script defer src="./nomi.js?v=73"></script>
-  <script defer src="./app.js?v=73"></script>
+  <script defer src="./sounds.js?v=74"></script>
+  <script defer src="./movimento.js?v=74"></script>
+  <script defer src="./nomi.js?v=74"></script>
+  <script defer src="./app.js?v=74"></script>
 </body>
 </html>

@@ -895,13 +895,13 @@ function agreed(picks, voters) {
   return Object.keys(votes).find(id => votes[id] * 2 > voters) || null;
 }
 
-// Voti del giorno: esce chi ne ha di più; in parità non esce nessuno
-function countVotes(key, dead) {
+// Voti del giorno: esce chi ne ha di più; in parità si rivota solo tra chi ha pareggiato (`only`)
+function countVotes(key, dead, only) {
   const voters = dealtPlayers().filter(p => !dead.includes(p.id));
   const votes = {};
   let voted = 0;
   voters.forEach(p => {
-    const id = pickOf(p, key)?.ids.find(x => !dead.includes(x));
+    const id = pickOf(p, key)?.ids.find(x => !dead.includes(x) && (!only?.length || only.includes(x)));
     if (id) { voted++; votes[id] = (votes[id] || 0) + 1; }
   });
   const most = Math.max(0, ...Object.values(votes));
@@ -909,7 +909,7 @@ function countVotes(key, dead) {
   return { votes, voted, total: voters.length, first, out: first.length === 1 ? first[0] : null };
 }
 const verdictText = ({ votes, first }) => first.length > 1
-  ? `Parità tra ${first.map(nameOf).join(" e ")}, con ${votes[first[0]]} ${votes[first[0]] === 1 ? "voto" : "voti"} a testa.`
+  ? `Di nuovo parità tra ${first.map(nameOf).join(" e ")}, con ${votes[first[0]]} ${votes[first[0]] === 1 ? "voto" : "voti"} a testa.`
   : first.length ? `Ha preso ${votes[first[0]]} ${votes[first[0]] === 1 ? "voto" : "voti"}.` : "";
 
 const TURNS = {
@@ -931,6 +931,7 @@ function renderTurn() {
     if (!turn) return;
     const { key, role, dead, closed } = turn;
     const { ask: question, free, confirm } = TURNS[role];
+    const day = role === "voto";
     const team = dealtPlayers().filter(p => !dead.includes(p.id) && plays(p.id, role, turn.night));
     const mine = pickOf(room.people[me], key);
     const isWolf = id => room.assignments[id] === "lupo";
@@ -940,9 +941,8 @@ function renderTurn() {
     };
     const alive = dealtPlayers().filter(p => !dead.includes(p.id));
     // Il comandante può proteggere anche se stesso, ma una volta sola
-    const people = role === "lupo" ? alive.filter(p => !isWolf(p.id)) : role === "comandante" || role === "voto" ? alive : alive.filter(p => p.id !== me);
-    const day = role === "voto";
-    const count = day && countVotes(key, dead);
+    const people = role === "lupo" ? alive.filter(p => !isWolf(p.id)) : day ? alive.filter(p => !turn.only?.length || turn.only.includes(p.id)) : role === "comandante" ? alive : alive.filter(p => p.id !== me);
+    const count = day && countVotes(key, dead, turn.only);
     const spent = id => day ? id === me : role === "comandante" && team.length === 1 && turn.selfSaved && id === me;
     const locked = closed || (!free && !!mine);
     const notes = [], answers = [];
@@ -960,7 +960,8 @@ function renderTurn() {
     } else {
       grid = chips(people, mine?.ids || [draft], choose, id => locked || spent(id), count?.votes);
       if (day) {
-        notes.push("Discutete prima di votare. Puoi cambiare voto finché manca qualcuno.");
+        if (turn.only?.length) title = "Parità: si vota di nuovo";
+        notes.push(turn.only?.length ? "Scegli solo tra chi ha preso più voti. Votano tutti." : "Discutete prima di votare. Puoi cambiare voto finché manca qualcuno.");
         answers.push(result(`${count.voted === 1 ? "Ha votato" : "Hanno votato"} ${count.voted} su ${count.total}`));
       } else if (spent(me)) notes.push("Hai già protetto te stesso una volta.");
       if (role === "lupo") {
@@ -1227,12 +1228,14 @@ async function shareMoment(moment) {
 
 // Ai telefoni si dice solo quale ruolo è chiamato e chi è già fuori gioco: ognuno capisce da sé se tocca a lui
 const turnKey = roleId => `${room.round}-${narrator.night}-${roleId}`;
+const voteKey = () => turnKey("voto") + (narrator.runoff ? "-2" : ""); // il secondo voto riparte da zero
 function currentTurn() {
   const steps = nightSteps();
   const role = narrator.stage === "night" ? steps[Math.min(narrator.step, steps.length - 1)].role
     : narrator.stage === "day" && !winnerNow() && "voto";
   const out = narrator.verdict ? narrator.votedOut || "" : null; // esito del voto: "" se non esce nessuno
-  return role ? { key: turnKey(role), role, dead: narrator.dead, out, closed: narrator.manual === turnKey(role), selfSaved: narrator.selfSaved, used: usedWolves() } : null;
+  const key = role === "voto" ? voteKey() : role && turnKey(role);
+  return role ? { key, role, dead: narrator.dead, out, only: role === "voto" && narrator.runoff || [], closed: narrator.manual === key, selfSaved: narrator.selfSaved, used: usedWolves() } : null;
 }
 const turnText = turn => turn ? JSON.stringify([turn.key, turn.closed, turn.out, turn.dead, turn.selfSaved, turn.used]) : "";
 let sharingTurn = false;
@@ -1439,12 +1442,14 @@ function dayScreen() {
       action: button("Mostra il finale a tutti", () => finish(winner, narrator.dead), "primary", { "data-key": "next" })
     };
   }
-  const key = turnKey("voto");
-  const count = countVotes(key, narrator.dead);
+  const key = voteKey();
+  const runoff = narrator.runoff;
+  const count = countVotes(key, narrator.dead, runoff);
   const goOn = () => advance(() => {
     if (narrator.votedOut) narrator.dead = [...narrator.dead, narrator.votedOut];
     narrator.votedOut = null;
     narrator.verdict = false;
+    narrator.runoff = null;
     if (winnerNow()) return;
     narrator.night++;
     narrator.stage = "night";
@@ -1466,16 +1471,17 @@ function dayScreen() {
   }
   // Hanno votato tutti dal telefono: la votazione si chiude da sola. Tornando indietro decide il narratore
   const complete = () => {
-    const now = countVotes(key, narrator.dead);
+    const now = countVotes(key, narrator.dead, runoff);
     return narrator.manual !== key && now.total > 0 && now.voted === now.total && now;
   };
   if (complete()) setTimeout(() => {
-    if (!session || narrator?.stage !== "day" || narrator.verdict || turnKey("voto") !== key) return;
+    if (!session || narrator?.stage !== "day" || narrator.verdict || voteKey() !== key) return;
     const final = complete();
     if (!final) return;
     narrator.manual = key;
     narrator.votedOut = final.out;
-    advance(() => { narrator.verdict = true; });
+    // Prima parità: secondo voto tra chi ha pareggiato. Se pareggiano ancora, non esce nessuno
+    advance(() => { if (final.first.length > 1 && !runoff) narrator.runoff = final.first; else narrator.verdict = true; });
   });
   const votedOut = id => {
     narrator.manual = key; // da qui decide il narratore
@@ -1486,10 +1492,10 @@ function dayScreen() {
   return {
     scene: "day",
     body: [
-      script("Discutete, accusatevi, difendetevi. Poi votate."),
+      script(runoff ? "Parità! Si vota di nuovo, solo tra chi ha preso più voti." : "Discutete, accusatevi, difendetevi. Poi votate."),
       el("p", { class: "note center" }, "Chi esce dal villaggio?"),
       count.voted > 0 && el("p", { class: "note center phones", role: "status" }, `Dai telefoni: ${count.voted === 1 ? "ha votato" : "hanno votato"} ${count.voted} su ${count.total}.`),
-      chips(alivePlayers(), [narrator.votedOut], votedOut, undefined, count.votes)
+      chips(alivePlayers().filter(p => !runoff || runoff.includes(p.id)), [narrator.votedOut], votedOut, undefined, count.votes)
     ],
     action: button(narrator.votedOut ? `Esce ${nameOf(narrator.votedOut)}` : "Non esce nessuno", goOn, "primary", { "data-key": "next" })
   };
