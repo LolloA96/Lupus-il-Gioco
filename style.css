@@ -675,6 +675,7 @@ body:has(.view:not(.hidden) > :is(.ending:not(.open), .wait-start)) .floating-na
   *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
 }
 
+.btn:not(.hidden) + .hold { margin-top: 16px; }
 /* Esito della scelta: la carta di chi ha scelto si gira sulla risposta, poi compare la parola */
 .outcome { margin-bottom: 14px; text-align: center; }
 .outcome .title { margin: 14px 0 4px; overflow-wrap: anywhere; animation: outcome-word 0.55s var(--spring) calc(var(--since) + 1.15s) backwards; }
