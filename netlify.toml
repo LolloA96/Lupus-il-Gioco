@@ -1,0 +1,29 @@
+# Online vanno solo i file del gioco: vecchie copie, prove e regole del database restano fuori
+[build]
+  publish = "sito"
+  command = "rm -rf sito && mkdir -p sito/img && cp index.html style.css app.js firebase-config.js sounds.js movimento.js nomi.js villaggio.js favicon.png icon.png sito/ && cp -R img/carte img/villaggio img/*.webp img/*.svg sito/img/"
+
+# Gli strumenti di prova non servono per pubblicare
+[build.environment]
+  NPM_FLAGS = "--omit=dev"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+
+# A ogni modifica cambia ?v= in index.html: questi file si possono conservare a lungo sul telefono
+[[headers]]
+  for = "/*.js"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+[[headers]]
+  for = "/*.css"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+[[headers]]
+  for = "/img/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
