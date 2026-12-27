@@ -52,6 +52,28 @@ test("stanze separate: né elenco, né lettura, né scrittura da un'altra stanza
   await assertFails(pick("z", "lupo", "x"));
 });
 
+test("imprevisti: la versione si sceglie alla creazione, il numero alla distribuzione", async () => {
+  const create = (uid, id, extra) => {
+    const db = as(uid), b = writeBatch(db);
+    b.set(doc(db, `limits/${uid}`), { at: serverTimestamp() });
+    b.set(doc(db, `rooms/${id}`), { createdAt: serverTimestamp(), expiresAt: now(), roomName: "Villa", phase: "lobby", invite: "ABCDEF", hostId: uid, people: { [uid]: person("Anna") }, ...extra });
+    return b.commit();
+  };
+  await assertSucceeds(create("a", "con", { narratorId: "", surprises: 0 }));
+  await assertFails(create("b", "senza-narratore", { narratorId: null, surprises: 0 }));
+  await assertFails(create("b", "gia-scelti", { narratorId: "", surprises: 3 }));
+  await assertFails(create("b", "classica", { narratorId: "" }));
+  const deal = extra => updateDoc(doc(as("h"), R), { phase: "ready", round: 100, inGame: ids, ready: {}, seen: {}, ...extra });
+  await seed(db => setDoc(doc(db, R), base({ surprises: 0 })));
+  for (const surprises of [0, 4, 1.5, "2", deleteField()]) await assertFails(deal({ surprises }));
+  await assertFails(deal({}));
+  await assertFails(updateDoc(doc(as("x"), R), { surprises: 2 }));
+  await assertSucceeds(deal({ surprises: 3 }));
+  await seed(db => setDoc(doc(db, R), base())); // nella classica non si aggiungono
+  await assertFails(deal({ surprises: 1 }));
+  await assertSucceeds(deal({}));
+});
+
 test("creazione: solo a proprio nome, una ogni dieci secondi, senza rubare un nome occupato", async () => {
   const create = (uid, id, extra = {}) => {
     const db = as(uid), b = writeBatch(db);

@@ -324,8 +324,8 @@ function syncNav() {
 document.addEventListener("touchstart", () => {}, { passive: true });
 $("navHome").addEventListener("click", () => showView(session && room ? "game" : "home"));
 $("navRules").addEventListener("click", () => showView("rules"));
-$("navNew").addEventListener("click", () => openForm("formCreate"));
-$("btnOpenCreate").addEventListener("click", () => openForm("formCreate"));
+$("navNew").addEventListener("click", chooseVersion);
+$("btnOpenCreate").addEventListener("click", chooseVersion);
 $("btnOpenJoin").addEventListener("click", () => openForm("formJoin"));
 $("btnOpenRules").addEventListener("click", () => showView("rules"));
 
@@ -338,8 +338,20 @@ const nameInputs = ["inputNameCreate", "inputNameJoin", "inputNameLink"].map($);
 function openForm(id) {
   const form = forms[id];
   form.querySelector(".form-error").textContent = "";
-  openDialog(id === "formCreate" ? "Crea una partita" : "Entra in una stanza", "", [], form);
+  openDialog(id === "formCreate" ? (withSurprises ? "Versione imprevisti" : "Versione classica") : "Entra in una stanza", "", [], form);
 }
+
+// Prima della stanza si sceglie come giocare
+let withSurprises = false;
+function chooseVersion() {
+  const option = (surprises, art, label, text) => el("button", {
+    type: "button", class: "version", onclick: () => { withSurprises = surprises; openForm("formCreate"); }
+  }, el("img", { src: smallImg(art), alt: "", width: 540, height: 540 }), el("span", {}, el("strong", {}, label), el("small", {}, text)));
+  openDialog("Come volete giocare?", "", [], el("div", { class: "versions" },
+    option(false, "lupo", "Versione classica", "Il gioco di sempre, con o senza narratore."),
+    option(true, "luna-di-sangue", "Versione imprevisti", "Da 1 a 3 eventi a sorpresa durante la partita. Serve un narratore.")));
+}
+$("btnVersion").addEventListener("click", chooseVersion);
 
 function showInvite(roomId, code = "") {
   invitedTo = roomId || "";
@@ -376,7 +388,7 @@ function onSubmit(formId, action) {
 const friendly = message => Object.assign(new Error(message), { friendly: message });
 
 let lastCreated = 0;
-async function createRoom(roomName, playerName) {
+async function createRoom(roomName, playerName, surprises = false) {
   roomName = cleanName(roomName);
   playerName = cleanName(playerName);
   const roomId = slug(roomName);
@@ -392,7 +404,8 @@ async function createRoom(roomName, playerName) {
     phase: "lobby",
     invite: newCode(),
     hostId: playerId,
-    narratorId: null, // null: si gioca senza; "": da scegliere; altrimenti l'id di chi conduce
+    narratorId: surprises ? "" : null, // null: si gioca senza; "": da scegliere; altrimenti l'id di chi conduce
+    ...(surprises && { surprises: 0 }), // versione imprevisti: quanti, si decide con i personaggi
     people: { [playerId]: { name: playerName, joinedAt: Date.now() } }
   });
   try { await batch.commit(); } catch (err) {
@@ -445,7 +458,7 @@ async function joinRoom(roomName, playerName, code) {
   enterRoom(roomId, playerId, playerName);
 }
 
-onSubmit("formCreate", () => createRoom($("inputRoomNameCreate").value.trim(), $("inputNameCreate").value.trim()));
+onSubmit("formCreate", () => createRoom($("inputRoomNameCreate").value.trim(), $("inputNameCreate").value.trim(), withSurprises));
 onSubmit("formJoin", () => joinRoom($("inputRoomId").value.trim(), $("inputNameJoin").value.trim(), $("inputCodeJoin").value));
 onSubmit("formJoinLink", () => joinRoom(invitedTo, $("inputNameLink").value.trim(), $("inputCodeLink").value));
 
@@ -722,6 +735,7 @@ function renderLobby() {
   const list = el("ul", { class: "people" });
   const status = el("p", { class: "lead center" });
   const start = button("Scegli i personaggi", () => { choosingRoles = true; renderGame(); toTop(); });
+  const surprising = playsSurprises();
   const toggle = el("input", {
     type: "checkbox", class: "switch", id: "narratorSwitch",
     onchange: e => updateRoom({ narratorId: e.target.checked ? "" : null })
@@ -769,16 +783,19 @@ function renderLobby() {
     const withNarrator = typeof room.narratorId === "string";
     const toChoose = withNarrator && !room.people[room.narratorId];
     toggle.checked = withNarrator;
+    toggle.disabled = surprising && withNarrator; // gli imprevisti li fa accadere il narratore
     picker.classList.toggle("hidden", !withNarrator);
     picker.replaceChildren(...(withNarrator ? everyone() : []).map((p, i) => el("button", {
       type: "button", role: "radio", "aria-checked": String(p.id === room.narratorId),
       onclick: () => updateRoom({ narratorId: p.id })
     }, avatar(p, i), el("span", {}, p.id === session.playerId ? "Io" : p.name))));
-    start.disabled = toChoose || n < MIN_PLAYERS;
+    const lacking = surprising && !withNarrator;
+    start.disabled = lacking || toChoose || n < MIN_PLAYERS;
     status.textContent = isNarrator() && !host
       ? "Sei il narratore: condurrai tu la partita."
       : !host
         ? "Aspetta che l’host faccia partire la partita."
+        : lacking ? "Con gli imprevisti serve un narratore."
         : toChoose
           ? "Tocca chi farà il narratore."
           : n < MIN_PLAYERS
@@ -789,6 +806,7 @@ function renderLobby() {
   mount(
     el("p", { class: "eyebrow center" }, "Stanza"),
     el("h1", { class: "title center" }, room.roomName),
+    surprising && el("p", { class: "note center" }, "Versione imprevisti"),
     el("div", { class: "panel center" },
       host && qr,
       host && el("p", {}, "Fai inquadrare il codice con la fotocamera del telefono."),
@@ -800,7 +818,7 @@ function renderLobby() {
     host && el("div", { class: "panel" },
       el("label", { class: "row", for: "narratorSwitch" },
         el("span", {}, el("strong", {}, "C’è un narratore"),
-          el("small", {}, "Conduce la partita e non riceve una carta.")),
+          el("small", {}, `Conduce la partita e non riceve una carta.${surprising ? " Con gli imprevisti serve sempre." : ""}`)),
         toggle),
       picker),
     status,
@@ -808,6 +826,40 @@ function renderLobby() {
     button(host ? "Chiudi la stanza" : "Esci dalla stanza", leaveRoom, "ghost")
   );
   refreshGame();
+}
+
+// --- Imprevisti: si sceglie solo quanti. Quali, in che ordine e in quale notte li sorteggia in segreto il telefono del narratore
+const SURPRISES = [
+  { id: "luna-di-sangue", label: "Luna di sangue" },
+  { id: "morso", label: "Il morso" },
+  { id: "vendetta", label: "Vendetta" }
+];
+const playsSurprises = () => Number.isInteger(room.surprises);
+const suggestedSurprises = n => n >= 12 ? 3 : n >= 8 ? 2 : 1;
+let surpriseCount = null; // null: vale il numero consigliato per quanti siete
+const chosenSurprises = () => surpriseCount ?? suggestedSurprises(players().length);
+function drawSurprises(n, people) {
+  // Una per notte, tra le prime: più si è, più la partita dura
+  const nights = shuffle(Array.from({ length: Math.max(n, Math.floor(people / 4) + 1) }, (_, i) => i + 1)).slice(0, n);
+  return shuffle(SURPRISES.map(x => x.id)).slice(0, n).map((id, i) => ({ id, night: nights[i] }));
+}
+function surprisePanel(onchange) {
+  const value = el("output", {});
+  const change = delta => { surpriseCount = chosenSurprises() + delta; onchange(); };
+  const minus = el("button", { type: "button", "aria-label": "Togli un imprevisto", onclick: () => change(-1) });
+  const plus = el("button", { type: "button", class: "plus", "aria-label": "Aggiungi un imprevisto", onclick: () => change(1) });
+  const text = el("p", { class: "note" });
+  const node = el("div", { class: "panel surprises" },
+    el("strong", {}, "Quanti imprevisti?"),
+    el("div", { class: "surprise-cards" }, SURPRISES.map(x => el("img", { src: smallImg(x.id), alt: x.label, width: 540, height: 540 }))),
+    el("div", { class: "stepper" }, minus, value, plus), text);
+  return { node, refresh() {
+    const n = chosenSurprises();
+    value.textContent = n;
+    minus.disabled = n <= 1;
+    plus.disabled = n >= SURPRISES.length;
+    text.textContent = `${n === SURPRISES.length ? "Capiteranno tutti e tre" : `Tra questi tre ne ${n === 1 ? "capiterà uno" : "capiteranno due"}, a caso`}. Quando${n > 1 ? " e in che ordine" : ""} è una sorpresa anche per il narratore.`;
+  } };
 }
 
 // --- Scelta dei personaggi
@@ -847,6 +899,9 @@ function renderRolePicker() {
     return card;
   });
 
+  const surprises = playsSurprises() && surprisePanel(() => refreshGame());
+  if (surprises) updaters.push(surprises.refresh);
+
   refreshGame = () => {
     updaters.forEach(fn => fn());
     const total = totalCount();
@@ -865,6 +920,7 @@ function renderRolePicker() {
     el("h1", { class: "title" }, "Chi abita il villaggio?"),
     el("p", { class: "lead" }, "Ti proponiamo una combinazione equilibrata. Cambiala come vuoi."),
     el("div", { class: "picks" }, cards),
+    surprises && surprises.node,
     el("div", { class: "sticky-actions" }, summary, dealButton),
     button("Torna alla stanza", () => { choosingRoles = false; renderGame(); }, "ghost")
   );
@@ -876,16 +932,18 @@ function renderRolePicker() {
 async function dealRoles(event) {
   const trigger = event.currentTarget;
   trigger.disabled = true;
-  const ok = !room.narratorId || isNarrator() ? await deal(counts) : await updateRoom({ deal: { at: Date.now(), counts } });
+  const ok = !room.narratorId || isNarrator() ? await deal(counts, chosenSurprises())
+    : await updateRoom({ deal: { at: Date.now(), counts, ...(playsSurprises() && { surprises: chosenSurprises() }) } });
   if (!ok) trigger.disabled = false;
 }
-async function deal(chosen) {
+async function deal(chosen, surprises) {
   const people = players();
   const pool = shuffle(ROLES.flatMap(r => Array(chosen[r.id] || 0).fill(r.id)));
   if (pool.length !== people.length) { refreshGame?.(); return false; }
   const round = Math.max(Date.now(), (room.round || 0) + 1);
   return updateRoom({
-    phase: room.narratorId ? "ready" : "reveal", round, inGame: people.map(p => p.id), ready: {}, seen: {}, deal: DELETE
+    phase: room.narratorId ? "ready" : "reveal", round, inGame: people.map(p => p.id), ready: {}, seen: {}, deal: DELETE,
+    ...(playsSurprises() && { surprises })
   }, {
     from: "lobby",
     also: people.map((p, i) => ({ path: ["roles", p.id], set: { round, role: pool[i], dealt: pool[i], since: 1, name: p.name, farmer: farmerOf(p), expiresAt: expiry() } }))
@@ -896,7 +954,7 @@ async function dealOnRequest() {
   if (!session || room.phase !== "lobby" || !room.deal || !isNarrator() || dealing === room.deal.at) return;
   dealing = room.deal.at;
   // Se intanto è entrato o uscito qualcuno i conti non tornano: l'host sceglie di nuovo
-  if (!await deal(room.deal.counts || {}) && session && room.phase === "lobby") updateRoom({ deal: DELETE });
+  if (!await deal(room.deal.counts || {}, room.deal.surprises || 1) && session && room.phase === "lobby") updateRoom({ deal: DELETE });
 }
 
 // --- La mia carta: visibile solo mentre si tiene premuto
@@ -1329,7 +1387,8 @@ function renderWaiting() {
 }
 
 function newNarrator() {
-  return { round: room.round, night: 1, stage: "night", step: 0, dead: [], saved: {}, usedWolves: [], ...emptyNight(), history: [] };
+  return { round: room.round, night: 1, stage: "night", step: 0, dead: [], saved: {}, usedWolves: [], ...emptyNight(), history: [],
+    surprises: playsSurprises() ? drawSurprises(room.surprises, dealtPlayers().length) : [] };
 }
 const emptyNight = () => ({ victim: [], shielded: [], revived: [], checked: [] });
 
@@ -1561,9 +1620,14 @@ function nightScreen() {
   });
   const nextLabel = last ? "Sveglia il villaggio" : "Avanti";
   if (!step.role) {
+    const surprise = SURPRISES.find(x => x.id === narrator.surprises?.find(s => s.night === narrator.night)?.id);
     return {
       scene: "night",
-      body: [script(step.say), el("div", { class: "cues" }, ambienceCue(), cue("Ululato", Sounds.howl))],
+      body: [script(step.say),
+        surprise && el("div", { class: "surprise" },
+          el("p", { class: "eyebrow" }, "Imprevisto"),
+          el("img", { src: cardImg(surprise.id), alt: surprise.label, width: 900, height: 900 }),
+          el("p", { class: "note center" }, "L’effetto è ancora da definire: per ora prosegui come in una notte normale.")), el("div", { class: "cues" }, ambienceCue(), cue("Ululato", Sounds.howl))],
       action: button(nextLabel, next, "primary", { "data-key": "next" })
     };
   }

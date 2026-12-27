@@ -56,10 +56,11 @@ service cloud.firestore {
 
       function newRoom() {
         return roomId.matches('[a-z0-9-]{1,40}')
-          && new().keys().hasOnly(['createdAt', 'expiresAt', 'roomName', 'phase', 'hostId', 'narratorId', 'invite', 'people'])
+          && new().keys().hasOnly(['createdAt', 'expiresAt', 'roomName', 'phase', 'hostId', 'narratorId', 'invite', 'people', 'surprises'])
           && new().createdAt == request.time && new().expiresAt is timestamp
           && goodName(new().roomName, 24) && new().phase == 'lobby' && goodCode(new().invite)
-          && new().hostId == me() && new().narratorId == null
+          && new().hostId == me() && new().get('surprises', 0) == 0
+          && new().narratorId == ('surprises' in new() ? '' : null) // con gli imprevisti serve un narratore
           && new().people.keys().hasOnly([me()]) && goodPerson(new().people[me()])
           && getAfter(/databases/$(database)/documents/limits/$(me())).data.at == request.time;
       }
@@ -120,7 +121,9 @@ service cloud.firestore {
       // --- Chi conduce: ogni passaggio parte solo dalla fase giusta, quindi ripeterlo non ha effetto
       function deals() {
         return leads(old()) && old().phase == 'lobby'
-          && changed().hasOnly(['phase', 'round', 'inGame', 'deal', 'moment', 'turn', 'result', 'ready', 'seen'])
+          && changed().hasOnly(['phase', 'round', 'inGame', 'deal', 'moment', 'turn', 'result', 'ready', 'seen', 'surprises'])
+          && ('surprises' in new()) == ('surprises' in old())
+          && new().get('surprises', 1) is int && new().get('surprises', 1) >= 1 && new().get('surprises', 1) <= 3
           && new().ready.size() == 0 && new().seen.size() == 0
           && new().phase == (old().narratorId == null ? 'reveal' : 'ready')
           && new().round is int && new().round > old().get('round', 0)

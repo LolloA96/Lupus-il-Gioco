@@ -104,6 +104,13 @@ body.narrating, body:has(.view:not(.hidden) > :is(.ending:not(.open), .wait-star
 /* ---- PANNELLI E MODULI ---- */
 .sheet-form { padding-top: 8px; text-align: left; }
 .sheet-form label { display: block; margin-bottom: 6px; font-weight: 600; }
+.sheet-form > .chip { display: block; margin: 0 auto 20px; }
+.versions { display: grid; gap: 12px; padding: 4px 0 8px; }
+.version { display: grid; grid-template-columns: 112px 1fr; align-items: center; gap: 16px; padding: 10px; border: 0; border-radius: 20px; background: var(--fill); color: var(--cream); font: inherit; text-align: left; cursor: pointer; transition: transform 0.4s var(--bounce), background 0.2s; }
+.version:active { transform: scale(0.97); background: rgba(255, 255, 255, 0.2); transition-duration: 0.1s; }
+.version img { display: block; width: 100%; height: auto; border-radius: 7%; }
+.version strong { display: block; font-size: 1.125rem; }
+.version small { display: block; margin-top: 4px; color: var(--muted); font-size: 0.9375rem; }
 .form-error { min-height: 1.45em; color: var(--red) !important; font-weight: 600; text-align: center; }
 .panel {
   display: block;
@@ -243,6 +250,13 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .pick img { display: block; width: 100%; height: auto; border-radius: 7%; transition: filter 0.25s, opacity 0.25s; }
 .pick-note { display: grid; place-items: center; min-height: 48px; margin: 12px 0 0; color: var(--muted); font-size: 0.9375rem; text-align: center; }
 .pick.off img { filter: saturate(0.2); opacity: 0.5; }
+.surprise-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+.surprise-cards img { display: block; width: 100%; height: auto; border-radius: 7%; }
+.surprises { margin-bottom: 20px; }
+.surprises .stepper { max-width: 200px; margin: 16px auto 12px; }
+.surprises .note { margin: 0; text-align: center; }
+.surprise { margin: 20px 0; text-align: center; }
+.surprise img { display: block; width: min(100%, 300px); height: auto; margin: 8px auto 12px; border-radius: 7%; }
 .stepper { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
 .stepper button { position: relative; width: 48px; height: 48px; padding: 0; border-radius: 50%; color: var(--cream); cursor: pointer; transition: transform 0.35s var(--bounce), background 0.2s; }
 .stepper button:active { transform: scale(0.88); background: rgba(255, 255, 255, 0.36); transition-duration: 0.08s; }
