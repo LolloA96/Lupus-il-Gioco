@@ -13,7 +13,18 @@ const firebaseConfig = {
 };
 
 // Inizializza Firebase (usa la variabile globale `firebase` creata dalla CDN)
-firebase.initializeApp(firebaseConfig);
+// In locale si può usare l'emulatore: localStorage.setItem("lupus-emulatore", "1"). Online non ha effetto
+const useEmulator = (() => {
+  try { return ["127.0.0.1", "localhost"].includes(location.hostname) && !!localStorage.getItem("lupus-emulatore"); } catch { return false; }
+})();
+firebase.initializeApp(useEmulator ? { apiKey: "demo", projectId: "demo-lupus" } : firebaseConfig);
 
 // Ottieni Firestore
 const db = firebase.firestore();
+
+// Ogni telefono riceve un'identità anonima, senza registrarsi: le regole di Firestore riconoscono da questa chi scrive
+const auth = firebase.auth();
+if (useEmulator) {
+  db.useEmulator("127.0.0.1", 8181);
+  auth.useEmulator("http://127.0.0.1:9099", { disableWarnings: true });
+}

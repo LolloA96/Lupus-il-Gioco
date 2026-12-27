@@ -1,0 +1,263 @@
+rules_version = '2';
+
+// Lupus: chi può leggere e scrivere cosa.
+//
+// rooms/{stanza}                 dati comuni, letti da chi è nella stanza: nessun ruolo e nessuna scelta
+// rooms/{stanza}/keys/{uid}      prova di avere il codice d'invito, serve per entrare
+// rooms/{stanza}/roles/{uid}     carta segreta: la legge solo il proprietario e il narratore; tutti a partita finita
+// rooms/{stanza}/calls/{ruolo}   scelte fatte dai telefoni: le legge il narratore e, di notte, chi ha quel ruolo
+// limits/{uid}                   ultima stanza creata, per rallentare chi ne crea a raffica
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function me() { return request.auth.uid; }
+    function signedIn() { return request.auth != null; }
+    function roomPath(id) { return /databases/$(database)/documents/rooms/$(id); }
+
+    function goodName(text, max) {
+      return text is string && text.size() > 0 && text.size() <= max
+        && !text.matches('(?s).*[\\x00-\\x1f\\x7f\\x{202a}-\\x{202e}\\x{2066}-\\x{2069}].*');
+    }
+    function goodPerson(p) {
+      return p.keys().hasOnly(['name', 'joinedAt']) && goodName(p.name, 16) && p.joinedAt is int;
+    }
+    function goodCode(code) { return code is string && code.matches('[A-HJ-NP-Z2-9]{6}'); }
+    function goodRole(role) { return role in ['lupo', 'contadino', 'comandante', 'veggente', 'mitomane', 'strega']; }
+
+    // Dodici ore dopo la creazione l'invito scade e il nome della stanza torna libero.
+    // Le stanze del vecchio formato hanno createdAt numerico: valgono come scadute
+    function expired(room) {
+      return !(room.createdAt is timestamp) || room.createdAt < request.time - duration.value(12, 'h');
+    }
+    function open(room) { return room.phase in ['lobby', 'end'] && !expired(room); }
+    // Chi conduce: il narratore se c'è, altrimenti l'host. "" significa ancora da scegliere: non conduce nessuno
+    function leads(room) { return room.narratorId == null ? room.hostId == me() : room.narratorId == me(); }
+
+    match /limits/{uid} {
+      allow create: if signedIn() && uid == me() && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time;
+      allow update: if signedIn() && uid == me() && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time
+        && resource.data.at < request.time - duration.value(10, 's');
+    }
+
+    match /rooms/{roomId} {
+      function old() { return resource.data; }
+      function new() { return request.resource.data; }
+      function changed() { return new().diff(old()).affectedKeys(); }
+      function people() { return new().people.diff(old().people); }
+
+      function hasKey() {
+        return open(old()) && get(/databases/$(database)/documents/rooms/$(roomId)/keys/$(me())).data.code == old().invite;
+      }
+
+      // Si legge solo la stanza di cui si conosce il codice; l'elenco delle stanze non si ottiene mai
+      allow get: if signedIn() && (resource == null || me() in old().people || hasKey());
+
+      function newRoom() {
+        return roomId.matches('[a-z0-9-]{1,40}')
+          && new().keys().hasOnly(['createdAt', 'expiresAt', 'roomName', 'phase', 'hostId', 'narratorId', 'invite', 'people'])
+          && new().createdAt == request.time && new().expiresAt is timestamp
+          && goodName(new().roomName, 24) && new().phase == 'lobby' && goodCode(new().invite)
+          && new().hostId == me() && new().narratorId == null
+          && new().people.keys().hasOnly([me()]) && goodPerson(new().people[me()])
+          && getAfter(/databases/$(database)/documents/limits/$(me())).data.at == request.time;
+      }
+      allow create: if signedIn() && newRoom();
+
+      // --- Chiunque sia nella stanza, solo sulla propria voce
+      function joins() {
+        return hasKey() && !(me() in old().people) && changed().hasOnly(['people'])
+          && people().affectedKeys().hasOnly([me()]) && goodPerson(new().people[me()])
+          && new().people.size() <= 30;
+      }
+      function editsSelf() {
+        let mine = new().people[me()];
+        let fields = mine.diff(old().people[me()]).affectedKeys();
+        return changed().hasOnly(['people']) && people().affectedKeys().hasOnly([me()])
+          && fields.hasOnly(['farmer']) && old().phase == 'lobby' && mine.get('farmer', 'contadino') in ['contadino', 'contadina'];
+      }
+      // «Sono pronto» e «Ho visto»: ognuno per sé, il narratore anche per chi ha il telefono scarico
+      function confirms(field) {
+        let who = new()[field].diff(old().get(field, {})).affectedKeys();
+        return changed().hasOnly([field]) && who.size() == 1 && old().inGame.toSet().hasAll(who)
+          && (who.hasOnly([me()]) || old().narratorId == me())
+          && new()[field].values().hasOnly([old().round]);
+      }
+      function confirmsPhase() {
+        return (old().phase == 'ready' && old().narratorId != null && confirms('ready'))
+          || ((old().phase == 'reveal' || (old().phase == 'ready' && old().narratorId == null)) && confirms('seen'));
+      }
+      function leaves() {
+        let wasNarrator = old().narratorId == me();
+        return old().hostId != me() && !(me() in new().people)
+          && changed().hasOnly(['people', 'narratorId']) && people().affectedKeys().hasOnly([me()])
+          && (wasNarrator || old().phase in ['lobby', 'end'])
+          && new().narratorId == (wasNarrator ? (old().phase in ['lobby', 'end'] ? '' : null) : old().narratorId);
+      }
+
+      // --- Host: stanza, inviti, narratore. Non legge le carte e non conduce, se c'è un narratore
+      function hostPrepares() {
+        return old().phase == 'lobby' && changed().hasOnly(['narratorId', 'deal'])
+          && (new().narratorId == null || new().narratorId == '' || new().narratorId in new().people);
+      }
+      function hostRenewsInvite() {
+        return changed().hasOnly(['invite']) && goodCode(new().invite);
+      }
+      function hostRemoves() {
+        let gone = people().removedKeys();
+        return old().phase in ['lobby', 'end'] && changed().hasOnly(['people', 'narratorId', 'invite'])
+          && gone.size() == 1 && people().affectedKeys() == gone && !(me() in gone)
+          && new().invite != old().invite && goodCode(new().invite) // chi è stato tolto non rientra col vecchio codice
+          && new().narratorId == (old().narratorId in gone ? '' : old().narratorId);
+      }
+      function hostReplays() {
+        return old().phase == 'end' && new().phase == 'lobby'
+          && changed().hasOnly(['phase', 'createdAt', 'expiresAt', 'inGame', 'result', 'moment', 'turn', 'deal'])
+          && new().createdAt == request.time;
+      }
+
+      // --- Chi conduce: ogni passaggio parte solo dalla fase giusta, quindi ripeterlo non ha effetto
+      function deals() {
+        return leads(old()) && old().phase == 'lobby'
+          && changed().hasOnly(['phase', 'round', 'inGame', 'deal', 'moment', 'turn', 'result', 'ready', 'seen'])
+          && new().ready.size() == 0 && new().seen.size() == 0
+          && new().phase == (old().narratorId == null ? 'reveal' : 'ready')
+          && new().round is int && new().round > old().get('round', 0)
+          && new().inGame is list && new().inGame.size() >= 3
+          && new().inGame.toSet() == old().people.keys().toSet().difference([old().narratorId].toSet());
+      }
+      function refusesDeal() {
+        return old().phase == 'lobby' && old().narratorId == me() && changed().hasOnly(['deal']) && !('deal' in new());
+      }
+      function starts() {
+        return leads(old()) && (
+          (old().phase == 'ready' && new().phase == 'reveal' && changed().hasOnly(['phase']))
+          || (old().phase in (old().narratorId == null ? ['ready', 'reveal'] : ['reveal']) && new().phase == 'play'
+            && changed().hasOnly(['phase', 'moment', 'turn'])));
+      }
+      function conducts() {
+        return leads(old()) && old().phase == 'play' && changed().hasOnly(['moment', 'turn'])
+          && new().moment in ['night', 'day'];
+      }
+      function ends() {
+        return leads(old()) && old().phase == 'play' && new().phase == 'end'
+          && changed().hasOnly(['phase', 'result'])
+          && new().result.keys().hasOnly(['winner', 'dead'])
+          && new().result.winner in ['villaggio', 'lupi', 'nessuno']
+          && new().result.dead is list && old().inGame.hasAll(new().result.dead);
+      }
+
+      // Si guardano solo i casi possibili nella fase in corso: Firestore ammette 1000 controlli per scrittura
+      function memberMoves() {
+        return new().phase == old().phase
+          ? (old().phase == 'play' ? (conducts() || leaves())
+            : old().phase in ['ready', 'reveal'] ? (confirmsPhase() || leaves())
+            : changed().hasOnly(['invite']) ? (old().hostId == me() && hostRenewsInvite())
+            : !('people' in changed()) ? ((old().hostId == me() && hostPrepares()) || refusesDeal())
+            : old().hostId == me() && people().removedKeys().size() > 0 ? hostRemoves()
+            : me() in new().people ? editsSelf() : leaves())
+          : old().phase == 'lobby' ? deals()
+          : old().phase == 'end' ? (old().hostId == me() && hostReplays())
+          : (starts() || ends());
+      }
+      allow update: if signedIn() && (
+        (expired(old()) && newRoom())
+        || (me() in old().people ? memberMoves() : joins()));
+      allow delete: if signedIn() && old().hostId == me();
+
+      // Biglietto d'ingresso: si crea solo conoscendo il codice in vigore
+      match /keys/{uid} {
+        allow create, update: if signedIn() && uid == me()
+          && request.resource.data.keys().hasOnly(['code', 'expiresAt'])
+          && open(get(roomPath(roomId)).data)
+          && request.resource.data.code == get(roomPath(roomId)).data.invite;
+        allow delete: if signedIn() && (uid == me() || get(roomPath(roomId)).data.hostId == me());
+      }
+
+      match /roles/{uid} {
+        function room() { return get(roomPath(roomId)).data; }
+        function after() { return getAfter(roomPath(roomId)).data; }
+        function card() { return request.resource.data; }
+
+        // La propria carta si può cercare anche quando non c'è più: così il telefono capisce che la stanza è chiusa
+        allow get: if signedIn() && uid == me() && resource == null;
+        allow read: if signedIn() && me() in room().people && resource.data.round == room().round
+          && (uid == me() || room().narratorId == me() || room().phase == 'end');
+
+        // Le carte si scrivono solo insieme alla distribuzione, nello stesso momento
+        function dealt() {
+          return leads(room()) && room().phase == 'lobby' && after().phase in ['ready', 'reveal']
+            && card().keys().hasOnly(['round', 'role', 'dealt', 'since', 'name', 'farmer', 'expiresAt'])
+            && card().round == after().round && uid in after().inGame
+            && goodRole(card().role) && card().dealt == card().role && card().since == 1;
+        }
+        // Poi le cambia solo il narratore: Mitomane, compagni dei lupi, risposte a veggente e strega
+        function updated() {
+          return room().narratorId == me() && room().phase == 'play' && resource.data.round == room().round
+            && card().diff(resource.data).affectedKeys().hasOnly(['role', 'since', 'face', 'pack', 'selfSaved', 'answer'])
+            && goodRole(card().role) && (card().role == resource.data.role || card().dealt == 'mitomane');
+        }
+        allow create: if signedIn() && dealt();
+        allow update: if signedIn() && (updated() || dealt());
+        allow delete: if signedIn() && room().hostId == me();
+      }
+
+      match /calls/{role} {
+        function room() { return get(roomPath(roomId)).data; }
+        function turn() { return room().turn; }
+        function mine() { return get(/databases/$(database)/documents/rooms/$(roomId)/roles/$(me())).data; }
+        // Il Mitomane trasformato gioca il nuovo ruolo solo dalla notte dopo (`since`)
+        function holds() {
+          return mine().round == room().round
+            && (role == 'mitomane' ? mine().dealt == 'mitomane' : mine().role == role && mine().since <= turn().night);
+        }
+
+        allow read: if signedIn() && me() in room().people && (room().narratorId == me()
+          || (role != 'voto' && room().phase == 'play' && turn().role == role && holds()));
+
+        // Il narratore apre la chiamata, vuota, insieme al turno
+        function opened() {
+          let next = getAfter(roomPath(roomId)).data;
+          return room().narratorId == me() && next.phase == 'play'
+            && request.resource.data.keys().hasOnly(['key', 'picks', 'expiresAt'])
+            && next.turn.role == role && request.resource.data.key == next.turn.key
+            && request.resource.data.picks.size() == 0;
+        }
+
+        // Un giocatore scrive solo la propria scelta, solo mentre il suo ruolo è chiamato
+        function choice() { return request.resource.data.picks[me()]; }
+        function target() { return choice().ids[0]; }
+        function first() { return !(me() in resource.data.picks); }
+        function alive(id) { return id in room().inGame && !(id in turn().dead); }
+        function choosing() {
+          return room().phase == 'play' && turn().role == role && turn().closed == false
+            && resource.data.key == turn().key && alive(me())
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['picks'])
+            && request.resource.data.picks.diff(resource.data.picks).affectedKeys().hasOnly([me()])
+            && choice().keys().hasOnly(['ids', 'saved']) && choice().ids is list && choice().ids.size() <= 1
+            && (role == 'voto' ? goodVote() : holds() && goodPick());
+        }
+        function goodVote() {
+          return choice().ids.size() == 0
+            || (target() != me() && alive(target()) && (turn().only.size() == 0 || target() in turn().only));
+        }
+        function goodPick() {
+          return role == 'lupo' ? choice().ids.size() == 0 || (alive(target()) && !(target() in mine().pack))
+            : role == 'comandante' ? choice().ids.size() == 0 || (alive(target()) && !(target() == me() && mine().get('selfSaved', false)))
+            : role == 'strega' && !first() ? saves()
+            // Veggente, strega e Mitomane scelgono una volta sola: altrimenti proverebbero tutti i nomi
+            : first() && choice().ids.size() == 1 && target() != me() && alive(target());
+        }
+        function saves() {
+          return choice().ids == resource.data.picks[me()].ids && choice().saved is list && choice().saved.size() <= 1
+            && mine().answer.key == turn().key && mine().answer.outcome == 'save'
+            && turn().dead.hasAll(choice().saved);
+        }
+        allow create: if signedIn() && opened();
+        allow update: if signedIn() && (choosing() || opened());
+        allow delete: if signedIn() && room().hostId == me();
+      }
+    }
+  }
+}

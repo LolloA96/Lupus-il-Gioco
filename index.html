@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <!-- Il carattere dei titoli arriva in parallelo, senza bloccare la prima schermata -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="style.css?v=75" />
+  <link rel="stylesheet" href="style.css?v=76" />
 </head>
 <body class="at-home" data-scene="home">
   <!-- VILLAGGIO: sfondo di tutta la partita, animato da villaggio.js -->
@@ -47,6 +47,8 @@
       <form id="formJoinLink" class="home-invite hidden">
         <p class="eyebrow">Ti hanno invitato nella stanza</p>
         <h2 class="title" id="linkRoomName"></h2>
+        <div id="linkCode" class="hidden"><label for="inputCodeLink">Codice</label>
+          <input type="text" id="inputCodeLink" class="code" maxlength="6" minlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="next" /></div>
         <label for="inputNameLink">Il tuo nome</label>
         <input type="text" id="inputNameLink" maxlength="16" autocomplete="given-name" enterkeyhint="go" required />
         <p class="form-error" role="alert"></p>
@@ -69,6 +71,8 @@
         <form id="formJoin" class="sheet-form">
           <label for="inputRoomId">Nome della stanza</label>
           <input type="text" id="inputRoomId" maxlength="24" autocomplete="off" autocapitalize="none" enterkeyhint="next" required />
+          <label for="inputCodeJoin">Codice</label>
+          <input type="text" id="inputCodeJoin" class="code" maxlength="6" minlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="next" required />
           <label for="inputNameJoin">Il tuo nome</label>
           <input type="text" id="inputNameJoin" maxlength="16" autocomplete="given-name" enterkeyhint="go" required />
           <p class="form-error" role="alert"></p>
@@ -100,7 +104,7 @@
         <h3>Nell’app</h3>
         <ul>
           <li><strong>Si gioca dal vivo:</strong> il telefono serve per scoprire il ruolo e, se volete, per scegliere di notte e votare di giorno. Per il resto ci si guarda in faccia.</li>
-          <li><strong>Entrare:</strong> chi crea la stanza mostra il QR code. Gli altri lo inquadrano e scrivono il nome.</li>
+          <li><strong>Entrare:</strong> chi crea la stanza mostra il QR code. Gli altri lo inquadrano e scrivono il nome. Chi non può inquadrarlo scrive il nome della stanza e il codice.</li>
           <li><strong>Il via:</strong> con il narratore, ognuno tocca «Sono pronto». Quando ci sono tutti il narratore fa iniziare la partita e ognuno guarda la sua carta.</li>
           <li><strong>La carta:</strong> tieni premuto per vederla, rilascia per nasconderla. Puoi riguardarla quando vuoi.</li>
           <li><strong>Il narratore:</strong> può farlo chiunque: lo sceglie chi ha creato la stanza, prima di distribuire le carte. Conduce la partita e non riceve un ruolo. L’app gli suggerisce cosa dire e tiene il conto di chi è ancora in gioco. Vede le scelte fatte dai telefoni e può sempre segnarle o cambiarle lui.</li>
@@ -141,14 +145,15 @@
   <dialog id="dialog" class="dialog"></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script defer src="./villaggio.js?v=75"></script>
+  <script defer src="./villaggio.js?v=76"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
-  <script defer src="./firebase-config.js"></script>
-  <script defer src="./sounds.js?v=75"></script>
-  <script defer src="./movimento.js?v=75"></script>
-  <script defer src="./nomi.js?v=75"></script>
-  <script defer src="./app.js?v=75"></script>
+  <script defer src="./firebase-config.js?v=76"></script>
+  <script defer src="./sounds.js?v=76"></script>
+  <script defer src="./movimento.js?v=76"></script>
+  <script defer src="./nomi.js?v=76"></script>
+  <script defer src="./app.js?v=76"></script>
 </body>
 </html>

@@ -127,6 +127,9 @@ input[type="text"] {
   border-radius: 14px;
 }
 
+input.code { text-transform: uppercase; letter-spacing: .3em; font-weight: 700; }
+strong.code { letter-spacing: .12em; color: var(--cream); }
+
 .switch {
   appearance: none;
   flex: none;

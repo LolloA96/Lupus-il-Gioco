@@ -27,7 +27,6 @@ const cardArt = (roleId, person, masked, props = {}) => el("span", { class: prop
   masked && el("img", { class: "mask", src: "img/maschera.webp", alt: "Era il Mitomane", draggable: "false" }));
 
 const MIN_PLAYERS = 3;
-const ROOM_LIFETIME = 12 * 60 * 60 * 1000; // dopo 12 ore il nome della stanza torna libero
 const SESSION_KEY = "lupus-session";
 const NARRATOR_KEY = "lupus-narrator";
 const NAME_KEY = "lupus-name";
@@ -73,13 +72,24 @@ const button = (label, onclick, style = "primary", props = {}) =>
 
 const slug = text => text.trim().toLowerCase().normalize("NFD")
   .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const newId = () => "p" + Math.random().toString(36).slice(2, 10);
+// Codice d'invito: senza caratteri che si confondono (0 e O, 1 e I)
+const CODE = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const random = max => { // casuale non prevedibile, senza favorire i primi numeri
+  const box = new Uint32Array(1), limit = Math.floor(2 ** 32 / max) * max;
+  do crypto.getRandomValues(box); while (box[0] >= limit);
+  return box[0] % max;
+};
+const newCode = () => Array.from({ length: 6 }, () => CODE[random(CODE.length)]).join("");
+const cleanName = text => text.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").trim();
+const serverTime = () => firebase.firestore.FieldValue.serverTimestamp();
+// Serve alla pulizia automatica di Firestore (TTL), se attivata: dopo un giorno i dati si possono buttare
+const expiry = () => firebase.firestore.Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 function shuffle(list) {
   const a = list.slice();
   for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = random(i + 1);
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
@@ -205,20 +215,46 @@ const ask = (title, text, label) => openDialog(title, text, [
 ]);
 
 const roomRef = () => db.collection("rooms").doc(session.roomId);
-async function updateRoom(changes) {
+// Scrive nella stanza. `from`: la fase da cui si parte; se intanto è cambiata non si fa nulla, così un doppio tocco
+// o due telefoni insieme non ripetono il passaggio. `also`: altri documenti da scrivere nello stesso istante
+async function updateRoom(changes, { from, also = [] } = {}) {
+  const ref = roomRef(), round = room?.round;
+  const write = to => {
+    if (Object.keys(changes).length) to.update(ref, changes);
+    also.forEach(({ path, set, update }) => set ? to.set(ref.collection(path[0]).doc(path[1]), set) : to.update(ref.collection(path[0]).doc(path[1]), update));
+  };
   try {
-    await roomRef().update(changes);
+    if (from) {
+      await db.runTransaction(async tx => {
+        const doc = await tx.get(ref);
+        if (!doc.exists) throw Object.assign(new Error("Stanza chiusa"), { code: "not-found" });
+        if (doc.data().phase !== from || doc.data().round !== round) throw Object.assign(new Error("Fase già cambiata"), { code: "stale" });
+        write(tx);
+      });
+    } else {
+      const batch = db.batch();
+      write(batch);
+      await batch.commit();
+    }
     return true;
   } catch (err) {
+    if (err.code === "stale") return false;
     // La stanza non c'è più ma questo telefono non se n'era ancora accorto
     if (err.code === "not-found") {
       if (session) leaveLocally("La stanza è stata chiusa.");
       return false;
     }
-    console.error("Errore aggiornamento stanza:", err);
-    toast("Connessione non riuscita. Riprova.");
+    console.error("Errore aggiornamento stanza:", err.code || err.message);
+    toast(err.code === "permission-denied" ? "Non si può più fare: la partita è andata avanti." : "Connessione non riuscita. Riprova.");
     return false;
   }
+}
+
+// Identità anonima del telefono: resta la stessa anche ricaricando la pagina
+const authReady = new Promise(resolve => { const stop = auth.onAuthStateChanged(user => { stop(); resolve(user); }); });
+async function identity() {
+  await authReady;
+  return (auth.currentUser || (await auth.signInAnonymously()).user).uid;
 }
 
 // ---------------------------------------------------------------- LETTURA STANZA
@@ -227,7 +263,7 @@ const isNarrator = () => room?.narratorId === session?.playerId;
 const everyone = () => Object.entries(room.people)
   .map(([id, p]) => ({ id, ...p })).sort((a, b) => a.joinedAt - b.joinedAt);
 const players = () => everyone().filter(p => p.id !== room.narratorId);
-const dealtPlayers = () => everyone().filter(p => room.assignments?.[p.id]);
+const dealtPlayers = () => everyone().filter(p => room.inGame ? room.inGame.includes(p.id) : room.assignments?.[p.id]);
 const nameOf = id => room.people[id]?.name || "Giocatore";
 
 // Safari mostra il contorno di selezione anche a chi tocca: si ricorda se si usa il dito o la tastiera
@@ -304,8 +340,10 @@ function openForm(id) {
   openDialog(id === "formCreate" ? "Crea una partita" : "Entra in una stanza", "", [], form);
 }
 
-function showInvite(roomId) {
+function showInvite(roomId, code = "") {
   invitedTo = roomId || "";
+  $("inputCodeLink").value = code;
+  $("linkCode").classList.toggle("hidden", !!code); // il QR code lo contiene già
   forms.formJoinLink.classList.toggle("hidden", !roomId);
   $("linkRoomName").textContent = invitedTo.replace(/-/g, " ");
   if (!roomId && location.search) history.replaceState(null, "", location.pathname);
@@ -336,35 +374,53 @@ function onSubmit(formId, action) {
 }
 const friendly = message => Object.assign(new Error(message), { friendly: message });
 
+let lastCreated = 0;
 async function createRoom(roomName, playerName) {
+  roomName = cleanName(roomName);
+  playerName = cleanName(playerName);
   const roomId = slug(roomName);
   if (!roomId || !playerName) throw friendly("Scrivi il nome della stanza e il tuo nome.");
-  const playerId = newId();
-  const ref = db.collection("rooms").doc(roomId);
-  await db.runTransaction(async tx => {
-    const doc = await tx.get(ref);
-    const old = doc.exists ? doc.data() : null;
-    const finished = old && (old.ended || old.phase === "end");
-    if (old && !finished && Date.now() - (old.createdAt || 0) < ROOM_LIFETIME) {
-      throw friendly("Esiste già una stanza con questo nome. Scegline un altro.");
-    }
-    tx.set(ref, {
-      createdAt: Date.now(),
-      roomName,
-      phase: "lobby",
-      hostId: playerId,
-      narratorId: null, // null: si gioca senza; "": da scegliere; altrimenti l'id di chi conduce
-      people: { [playerId]: { name: playerName, joinedAt: Date.now() } }
-    });
+  if (Date.now() - lastCreated < 11000) throw friendly("Hai appena creato una stanza. Aspetta qualche secondo.");
+  const playerId = await identity();
+  const batch = db.batch();
+  batch.set(db.collection("limits").doc(playerId), { at: serverTime() });
+  batch.set(db.collection("rooms").doc(roomId), {
+    createdAt: serverTime(),
+    expiresAt: expiry(),
+    roomName,
+    phase: "lobby",
+    invite: newCode(),
+    hostId: playerId,
+    narratorId: null, // null: si gioca senza; "": da scegliere; altrimenti l'id di chi conduce
+    people: { [playerId]: { name: playerName, joinedAt: Date.now() } }
   });
+  try { await batch.commit(); } catch (err) {
+    // Non si può leggere la stanza di altri: se il nome è occupato la scrittura viene solo rifiutata
+    if (err.code === "permission-denied") throw friendly("Nome già in uso, oppure hai appena creato un’altra stanza. Cambia nome o aspetta qualche secondo.");
+    throw err;
+  }
+  lastCreated = Date.now();
   enterRoom(roomId, playerId, playerName);
 }
 
-async function joinRoom(roomName, playerName) {
+async function joinRoom(roomName, playerName, code) {
   const roomId = slug(roomName);
+  playerName = cleanName(playerName);
+  code = code.trim().toUpperCase();
   if (!roomId || !playerName) throw friendly("Scrivi il nome della stanza e il tuo nome.");
-  const playerId = newId();
+  const playerId = await identity();
   const ref = db.collection("rooms").doc(roomId);
+  // Chi è già nella stanza (pagina chiusa per sbaglio) rientra al suo posto, anche a partita iniziata
+  const here = await ref.get().catch(err => { if (err.code !== "permission-denied") throw err; });
+  if (here && !here.exists) throw friendly("Stanza non trovata. Controlla il nome.");
+  if (here?.data().people[playerId]) return enterRoom(roomId, playerId, here.data().people[playerId].name);
+  if (!code) throw friendly("Scrivi il codice: lo vede chi è già nella stanza.");
+  try {
+    await ref.collection("keys").doc(playerId).set({ code, expiresAt: expiry() });
+  } catch (err) {
+    if (err.code === "permission-denied") throw friendly("Codice non valido, oppure la partita è già iniziata. Chiedi il codice a chi è nella stanza.");
+    throw err;
+  }
   await db.runTransaction(async tx => {
     const doc = await tx.get(ref);
     const data = doc.exists ? doc.data() : null;
@@ -375,14 +431,15 @@ async function joinRoom(roomName, playerName) {
     if (Object.values(data.people).some(p => p.name.toLowerCase() === playerName.toLowerCase())) {
       throw friendly("C’è già un giocatore con questo nome. Scegline un altro.");
     }
+    if (Object.keys(data.people).length >= 30) throw friendly("La stanza è piena.");
     tx.update(ref, { [`people.${playerId}`]: { name: playerName, joinedAt: Date.now() } });
   });
   enterRoom(roomId, playerId, playerName);
 }
 
 onSubmit("formCreate", () => createRoom($("inputRoomNameCreate").value.trim(), $("inputNameCreate").value.trim()));
-onSubmit("formJoin", () => joinRoom($("inputRoomId").value.trim(), $("inputNameJoin").value.trim()));
-onSubmit("formJoinLink", () => joinRoom(invitedTo, $("inputNameLink").value.trim()));
+onSubmit("formJoin", () => joinRoom($("inputRoomId").value.trim(), $("inputNameJoin").value.trim(), $("inputCodeJoin").value));
+onSubmit("formJoinLink", () => joinRoom(invitedTo, $("inputNameLink").value.trim(), $("inputCodeLink").value));
 
 function rememberName(name) {
   nameInputs.forEach(input => { input.value = name || ""; });
@@ -399,30 +456,104 @@ function enterRoom(roomId, playerId, playerName) {
   listen();
 }
 
+// La stanza che vedono le schermate: dati comuni più quelli riservati che spettano a questo telefono.
+// Restituisce null finché non sono arrivati tutti, così non si disegna mai una partita a metà
+function compose(data, secret) {
+  const me = session.playerId;
+  const people = Object.fromEntries(Object.entries(data.people).map(([id, p]) => [id, { ...p, ready: data.ready?.[id], seen: data.seen?.[id] }]));
+  const next = { ...data, people };
+  if (data.phase === "lobby" || !data.inGame) return next;
+  const all = data.phase === "end" || data.narratorId === me;
+  const cards = all ? secret.roles : data.inGame.includes(me) ? { [me]: secret.mine } : {};
+  if (!cards || (data.narratorId === me && data.phase === "play" && !secret.calls)) return null;
+  if ((all ? data.inGame : Object.keys(cards)).some(id => cards[id]?.round !== data.round)) return null;
+  next.cards = cards;
+  next.calls = secret.calls || {};
+  // I lupi conoscono i compagni solo da quando il narratore li ha svegliati insieme
+  next.assignments = Object.fromEntries((cards[me]?.pack || []).map(id => [id, "lupo"]));
+  next.dealt = {};
+  Object.entries(cards).forEach(([id, card]) => {
+    next.assignments[id] = card.role;
+    next.dealt[id] = card.dealt;
+    if (card.face && people[id]) people[id].face = { id: card.face, round: data.round };
+  });
+  if (data.phase === "end" && !data.result.players) {
+    next.result = { ...data.result, players: data.inGame.map(id => ({
+      name: cards[id].name, farmer: cards[id].face || cards[id].farmer, role: cards[id].role, dealt: cards[id].dealt, dead: data.result.dead.includes(id)
+    })) };
+  }
+  return next;
+}
+
 function listen() {
   let lastContent = "";
   let first = true;
-  syncNav();
-  unsubscribe = roomRef().onSnapshot({ includeMetadataChanges: true }, doc => {
-    // Senza rete la stanza può sembrare inesistente: si aspetta la risposta del server
-    if (!doc.exists && doc.metadata.fromCache) return;
-    if (!doc.exists) return leaveLocally("La stanza è stata chiusa.");
-    const data = doc.data();
-    if (!data.people?.[session.playerId]) return leaveLocally("Non sei più in questa stanza.");
+  let latest = null;
+  let secret = {}, cardsKey = "", callKey = "";
+  let stopCards = [], stopCall = null;
+  const ref = roomRef(), me = session.playerId;
+  const failed = err => {
+    // Una lettura riservata può essere rifiutata mentre cambia la fase: si riprova al prossimo aggiornamento
+    if (err.code === "permission-denied") cardsKey = callKey = "-";
+    else console.error("Errore lettura dati riservati:", err.code || err.message);
+  };
+  const follow = data => {
+    const mode = data.phase === "lobby" || !data.inGame ? "" : data.phase === "end" ? "end" : data.narratorId === me ? "narrator" : data.inGame.includes(me) ? "player" : "";
+    const wanted = mode && `${mode}-${data.round}`;
+    if (wanted !== cardsKey) {
+      stopCards.forEach(stop => stop());
+      stopCards = [];
+      cardsKey = wanted;
+      secret = {};
+      const rolesOf = query => query.onSnapshot(list => { secret.roles = Object.fromEntries(list.docs.map(d => [d.id, d.data()])); show(); }, failed);
+      if (mode === "end" || mode === "narrator") stopCards.push(rolesOf(ref.collection("roles").where("round", "==", data.round)));
+      if (mode === "narrator") stopCards.push(ref.collection("calls").onSnapshot(list => { secret.calls = Object.fromEntries(list.docs.map(d => [d.id, d.data()])); show(); }, failed));
+      if (mode === "player") stopCards.push(ref.collection("roles").doc(me).onSnapshot(doc => { secret.mine = doc.data(); show(); }, failed));
+    }
+    // Quando il mio ruolo è chiamato leggo le scelte di chi è sveglio con me
+    const turn = mode === "player" && data.phase === "play" && data.turn, mine = secret.mine;
+    const called = turn && turn.role !== "voto" && mine?.round === data.round
+      && (turn.role === "mitomane" ? mine.dealt === "mitomane" : mine.role === turn.role && mine.since <= turn.night) ? turn.key : "";
+    if (called !== callKey) {
+      stopCall?.();
+      stopCall = null;
+      callKey = called;
+      if (mode === "player") secret.calls = {};
+      if (called) stopCall = ref.collection("calls").doc(turn.role).onSnapshot(doc => { secret.calls = { [turn.role]: doc.data() || {} }; show(); }, failed);
+    }
+  };
+  const show = () => {
+    if (!latest || !session) return;
+    follow(latest);
+    const next = compose(latest, secret);
+    if (!next) return;
     // Firebase avvisa anche solo per confermare ciò che è già sullo schermo: non serve ridisegnare
-    const content = JSON.stringify(data);
+    const content = JSON.stringify(next);
     if (!first && content === lastContent) return;
     lastContent = content;
-    const phaseChanged = room?.phase !== data.phase;
-    room = data;
+    const phaseChanged = room?.phase !== next.phase;
+    room = next;
     preloadCards();
     renderGame();
     if (first || phaseChanged) showView("game");
     first = false;
+    dealOnRequest();
+  };
+  syncNav();
+  const stopRoom = ref.onSnapshot({ includeMetadataChanges: true }, doc => {
+    // Senza rete la stanza può sembrare inesistente: si aspetta la risposta del server
+    if (!doc.exists && doc.metadata.fromCache) return;
+    if (!doc.exists) return leaveLocally("La stanza è stata chiusa.");
+    const data = doc.data({ serverTimestamps: "estimate" });
+    if (!data.people?.[me]) return leaveLocally("Non sei più in questa stanza.");
+    latest = data;
+    show();
   }, err => {
-    console.error("Errore lettura stanza:", err);
+    if (err.code === "permission-denied") return leaveLocally("Non sei più in questa stanza.");
+    console.error("Errore lettura stanza:", err.code || err.message);
     toast("Connessione persa. Ricarica la pagina.");
   });
+  unsubscribe = () => { stopRoom(); stopCards.forEach(stop => stop()); stopCall?.(); };
 }
 
 // Scarica e prepara le carte mentre si aspetta, così al primo tocco si girano senza ritardi.
@@ -466,12 +597,23 @@ const removal = playerId => ({
   ...(room.narratorId === playerId && { narratorId: inMatch() ? null : "" })
 });
 
+// Con la stanza si cancellano anche carte, scelte e biglietti: nel database non resta nulla
+async function deleteRoom() {
+  const ref = roomRef(), batch = db.batch();
+  new Set([...Object.keys(room.people), ...(room.inGame || [])]).forEach(id => ["keys", "roles"].forEach(name => batch.delete(ref.collection(name).doc(id))));
+  [...ROLES.map(r => r.id), "voto"].forEach(id => batch.delete(ref.collection("calls").doc(id)));
+  batch.delete(ref);
+  await batch.commit();
+}
+// Chi viene tolto dall'host non può rientrare con lo stesso QR code: il codice cambia
+const kick = id => updateRoom({ ...removal(id), invite: newCode() });
+
 async function leaveRoom() {
   if (isHost()) {
     if (!await ask("Chiudere la stanza?", "La partita finisce per tutti.", "Chiudi la stanza")) return;
     if (!session) return;
-    try { await roomRef().delete(); } catch (err) {
-      console.error(err);
+    try { await deleteRoom(); } catch (err) {
+      console.error("Errore chiusura stanza:", err.code || err.message);
       toast("Connessione non riuscita. Riprova.");
     }
     return; // l'ascolto della stanza riporta tutti alla Home
@@ -529,7 +671,7 @@ function avatar(player, index) {
 }
 
 // --- Stanza d'attesa
-const inviteLink = () => `${location.origin}${location.pathname}?stanza=${encodeURIComponent(session.roomId)}`;
+const inviteLink = () => `${location.origin}${location.pathname}?stanza=${encodeURIComponent(session.roomId)}#${room.invite}`; // dopo il # il codice non arriva al server del sito
 
 function qrImage() {
   if (typeof qrcode !== "function") return null;
@@ -553,6 +695,10 @@ async function shareInvite() {
   }
 }
 
+async function renewInvite() {
+  if (await ask("Cambiare il codice?", "Il QR code e il link già condivisi non varranno più. Chi è nella stanza ci resta.", "Cambia codice") && session) updateRoom({ invite: newCode() });
+}
+
 function renderLobby() {
   const host = isHost();
   const list = el("ul", { class: "people" });
@@ -568,9 +714,17 @@ function renderLobby() {
     el("strong", {}, "Contadino o contadina? ", el("small", { class: "optional" }, "Facoltativo")),
     el("p", { class: "farmer-note" }, "Se il tuo ruolo sarà il contadino, sulla carta vedrai la figura che scegli qui. Il ruolo è lo stesso. Se non scegli, ci basiamo sul tuo nome."),
     farmer);
+  const qr = el("div", { class: "qr-box" });
+  const codeText = el("strong", { class: "code" });
+  let shownCode = "";
   const picker = el("div", { class: "narrator-pick", role: "radiogroup", "aria-label": "Chi fa il narratore?" });
 
   refreshGame = () => {
+    if (room.invite !== shownCode) {
+      shownCode = room.invite;
+      codeText.textContent = shownCode;
+      if (host) qr.replaceChildren(...[qrImage()].filter(Boolean));
+    }
     list.replaceChildren(...everyone().map((p, i) => {
       const isNew = !knownPlayers.has(p.id);
       knownPlayers.add(p.id);
@@ -582,7 +736,7 @@ function renderLobby() {
         host && p.id !== session.playerId && el("button", {
           type: "button", class: "icon-btn", "aria-label": `Rimuovi ${p.name}`,
           onclick: async () => {
-            if (await ask(`Rimuovere ${p.name}?`, "", "Rimuovi") && session) updateRoom(removal(p.id));
+            if (await ask(`Rimuovere ${p.name}?`, "Cambierà anche il codice della stanza: il vecchio QR code non varrà più.", "Rimuovi") && session) kick(p.id);
           }
         }, "✕"));
     }));
@@ -618,9 +772,11 @@ function renderLobby() {
     el("p", { class: "eyebrow center" }, "Stanza"),
     el("h1", { class: "title center" }, room.roomName),
     el("div", { class: "panel center" },
-      host && qrImage(),
+      host && qr,
       host && el("p", {}, "Fai inquadrare il codice con la fotocamera del telefono."),
-      button("Condividi il link", shareInvite, "outline")),
+      el("p", {}, "Codice: ", codeText),
+      button("Condividi il link", shareInvite, "outline"),
+      host && button("Cambia codice", renewInvite, "ghost")),
     list,
     farmerPanel,
     host && el("div", { class: "panel" },
@@ -645,13 +801,13 @@ function suggestedCounts(n) {
 const totalCount = () => ROLES.reduce((sum, r) => sum + (counts[r.id] || 0), 0);
 
 function renderRolePicker() {
-  counts = counts || room.roleCounts || null;
+  counts = counts || null; // la composizione resta su questo telefono: agli altri non si dice
   if (!counts || totalCount() !== players().length) counts = suggestedCounts(players().length);
   // Il Mitomane si trasforma solo attraverso il narratore: senza, il suo posto va a un contadino
   if (!room.narratorId && counts.mitomane) counts = { ...counts, mitomane: 0, contadino: (counts.contadino || 0) + counts.mitomane };
 
   const summary = el("p", { class: "summary", role: "status" });
-  const deal = button("Distribuisci le carte", dealRoles);
+  const dealButton = button("Distribuisci le carte", dealRoles);
   const updaters = [];
 
   const cards = ROLES.map(role => {
@@ -682,30 +838,47 @@ function renderRolePicker() {
       : total > needed ? `${plural(total - needed, "personaggio", "personaggi")} di troppo.`
       : wolves === 0 ? "Serve almeno un lupo."
       : wolves * 2 >= needed ? "Troppi lupi: vincerebbero subito." : "";
-    summary.textContent = `${total} su ${needed}. ${problem || "Tutto pronto."}`;
+    summary.textContent = room.deal ? "Il telefono del narratore sta distribuendo le carte…" : `${total} su ${needed}. ${problem || "Tutto pronto."}`;
     summary.classList.toggle("ok", !problem);
-    deal.disabled = !!problem;
+    dealButton.disabled = !!problem || !!room.deal;
   };
 
   mount(
     el("h1", { class: "title" }, "Chi abita il villaggio?"),
     el("p", { class: "lead" }, "Ti proponiamo una combinazione equilibrata. Cambiala come vuoi."),
     el("div", { class: "picks" }, cards),
-    el("div", { class: "sticky-actions" }, summary, deal),
+    el("div", { class: "sticky-actions" }, summary, dealButton),
     button("Torna alla stanza", () => { choosingRoles = false; renderGame(); }, "ghost")
   );
   refreshGame();
 }
 
+// Distribuisce il telefono di chi conduce. Se il narratore non è l'host, l'host glielo chiede:
+// così il telefono di chi gioca non conosce mai le carte degli altri
 async function dealRoles(event) {
   const trigger = event.currentTarget;
   trigger.disabled = true;
-  const people = players();
-  const pool = shuffle(ROLES.flatMap(r => Array(counts[r.id] || 0).fill(r.id)));
-  if (pool.length !== people.length) return refreshGame();
-  const assignments = Object.fromEntries(people.map((p, i) => [p.id, pool[i]]));
-  const ok = await updateRoom({ phase: room.narratorId ? "ready" : "reveal", round: Date.now(), roleCounts: counts, assignments, dealt: assignments });
+  const ok = !room.narratorId || isNarrator() ? await deal(counts) : await updateRoom({ deal: { at: Date.now(), counts } });
   if (!ok) trigger.disabled = false;
+}
+async function deal(chosen) {
+  const people = players();
+  const pool = shuffle(ROLES.flatMap(r => Array(chosen[r.id] || 0).fill(r.id)));
+  if (pool.length !== people.length) { refreshGame?.(); return false; }
+  const round = Math.max(Date.now(), (room.round || 0) + 1);
+  return updateRoom({
+    phase: room.narratorId ? "ready" : "reveal", round, inGame: people.map(p => p.id), ready: {}, seen: {}, deal: DELETE
+  }, {
+    from: "lobby",
+    also: people.map((p, i) => ({ path: ["roles", p.id], set: { round, role: pool[i], dealt: pool[i], since: 1, name: p.name, farmer: farmerOf(p), expiresAt: expiry() } }))
+  });
+}
+let dealing = 0;
+async function dealOnRequest() {
+  if (!session || room.phase !== "lobby" || !room.deal || !isNarrator() || dealing === room.deal.at) return;
+  dealing = room.deal.at;
+  // Se intanto è entrato o uscito qualcuno i conti non tornano: l'host sceglie di nuovo
+  if (!await deal(room.deal.counts || {}) && session && room.phase === "lobby") updateRoom({ deal: DELETE });
 }
 
 // --- La mia carta: visibile solo mentre si tiene premuto
@@ -803,7 +976,7 @@ function renderReady() {
   const lead = el("p", { class: "lead center" });
   const ready = button("Sono pronto", async () => {
     ready.disabled = true;
-    if (!await updateRoom({ [`people.${session.playerId}.ready`]: room.round })) ready.disabled = false;
+    if (!await updateRoom({ [`ready.${session.playerId}`]: room.round })) ready.disabled = false;
   });
   refreshGame = () => {
     const done = room.people[session.playerId].ready === room.round;
@@ -826,7 +999,7 @@ function renderMyCard(roleId) {
   const lead = el("p", { class: "lead center" });
   const seen = button("Ho visto il mio ruolo", async () => {
     seen.disabled = true;
-    if (!await updateRoom({ [`people.${session.playerId}.seen`]: room.round })) seen.disabled = false;
+    if (!await updateRoom({ [`seen.${session.playerId}`]: room.round })) seen.disabled = false;
   }, "primary", { disabled: true });
   const begin = isHost() && !room.narratorId && button("", startPlaying); // altrimenti inizia il narratore
 
@@ -870,7 +1043,8 @@ function renderTable(roleId) {
 }
 
 // --- Il mio turno di notte: chi vuole sceglie dal telefono, altrimenti indica e segna il narratore.
-// Il telefono scrive solo la propria scelta (people.<id>.pick): a farla valere è sempre il narratore
+// Il telefono scrive solo la propria scelta (calls/<ruolo>), che leggono il narratore e chi è sveglio con lui:
+// a farla valere è sempre il narratore
 // Di giorno il "ruolo" chiamato è "voto" e tocca a tutti i vivi
 const plays = (id, roleId, night) => roleId === "voto" ? !!room.assignments?.[id] : roleId === "mitomane" ? room.dealt?.[id] === "mitomane"
   : room.assignments?.[id] === roleId && !(night === 1 && wasMitomane(id));
@@ -887,7 +1061,8 @@ const turnOnScreen = () => {
   return turn && !(cardInsteadOfVote && turn.role === "voto" && !turn.closed) ? turn : null;
 };
 const swapCardAndVote = () => { cardInsteadOfVote = !cardInsteadOfVote; renderGame(); toTop(); };
-const pickOf = (person, key) => person?.pick?.key === key ? person.pick : null;
+const pickOf = (id, key) => Object.values(room.calls || {}).find(call => call.key === key)?.picks[id] || null;
+const VOTE_KEY = "lupus-vote"; // il proprio voto non si rilegge dal database: lo ricorda il telefono
 // La vittima vale solo se più della metà dei lupi svegli indica la stessa persona
 function agreed(picks, voters) {
   const votes = {};
@@ -901,7 +1076,7 @@ function countVotes(key, dead, only) {
   const votes = {};
   let voted = 0;
   voters.forEach(p => {
-    const id = pickOf(p, key)?.ids.find(x => !dead.includes(x) && (!only?.length || only.includes(x)));
+    const id = pickOf(p.id, key)?.ids.find(x => !dead.includes(x) && (!only?.length || only.includes(x)));
     if (id) { voted++; votes[id] = (votes[id] || 0) + 1; }
   });
   const most = Math.max(0, ...Object.values(votes));
@@ -925,7 +1100,12 @@ function renderTurn() {
   const me = session.playerId;
   let draft = null; // scelta non ancora confermata
   setScene(myTurn().role === "voto" ? "day" : "night");
-  const send = pick => updateRoom({ [`people.${me}.pick`]: pick });
+  const send = async pick => {
+    const { key, role } = myTurn();
+    const before = load(VOTE_KEY);
+    if (role === "voto") { save(VOTE_KEY, { key, ids: pick.ids }); refreshGame(); }
+    if (!await updateRoom({}, { also: [{ path: ["calls", role], update: { [`picks.${me}`]: pick } }] }) && role === "voto") { save(VOTE_KEY, before); refreshGame?.(); }
+  };
   refreshGame = () => {
     const turn = myTurn();
     if (!turn) return;
@@ -933,17 +1113,20 @@ function renderTurn() {
     const { ask: question, free, confirm } = TURNS[role];
     const day = role === "voto";
     const team = dealtPlayers().filter(p => !dead.includes(p.id) && plays(p.id, role, turn.night));
-    const mine = pickOf(room.people[me], key);
+    const myVote = day && load(VOTE_KEY);
+    const mine = day ? myVote?.key === key && myVote.ids.length ? myVote : null : pickOf(me, key);
     const isWolf = id => room.assignments[id] === "lupo";
+    // Veggente e strega non hanno le carte degli altri: la risposta arriva dal telefono del narratore
+    const answer = room.cards?.[me]?.answer?.key === key ? room.cards[me].answer : null;
     const choose = id => {
       if (!free) { draft = draft === id ? null : id; return refreshGame(); }
-      send({ key, ids: mine?.ids.includes(id) ? [] : [id] });
+      send({ ids: mine?.ids.includes(id) ? [] : [id], saved: [] });
     };
     const alive = dealtPlayers().filter(p => !dead.includes(p.id));
     // Il comandante può proteggere anche se stesso, ma una volta sola
     const people = role === "lupo" ? alive.filter(p => !isWolf(p.id)) : day ? alive.filter(p => !turn.only?.length || turn.only.includes(p.id)) : role === "comandante" ? alive : alive.filter(p => p.id !== me);
-    const count = day && countVotes(key, dead, turn.only);
-    const spent = id => day ? id === me : role === "comandante" && team.length === 1 && turn.selfSaved && id === me;
+    const count = day && turn.count;
+    const spent = id => day ? id === me : role === "comandante" && !!room.cards?.[me]?.selfSaved && id === me;
     const locked = closed || (!free && !!mine);
     const notes = [], answers = [];
     let title = question, grid = null, action = null;
@@ -957,6 +1140,8 @@ function renderTurn() {
         el("p", { class: "title huge" }, turn.out ? nameOf(turn.out) : "Nessuno"), el("p", {}, verdictText(count)));
     } else if (closed) {
       title = day ? "Decide il narratore" : "Ha segnato il narratore";
+    } else if (role === "lupo" && !room.cards?.[me]?.pack) {
+      notes.push("Un momento…"); // senza i compagni si rischierebbe di indicarne uno
     } else {
       grid = chips(people, mine?.ids || [draft], choose, id => locked || spent(id), count?.votes);
       if (day) {
@@ -965,7 +1150,7 @@ function renderTurn() {
         answers.push(result(`${count.voted === 1 ? "Ha votato" : "Hanno votato"} ${count.voted} su ${count.total}`));
       } else if (spent(me)) notes.push("Hai già protetto te stesso una volta.");
       if (role === "lupo") {
-        const picks = team.map(p => pickOf(p, key));
+        const picks = team.map(p => pickOf(p.id, key));
         const chosen = picks.filter(pick => pick?.ids.length).length;
         const victim = agreed(picks, team.length);
         if (team.length > 1) {
@@ -977,20 +1162,21 @@ function renderTurn() {
       }
       if (role === "comandante" && mine?.ids.length) answers.push(result(`Proteggi ${mine.ids[0] === me ? "te stesso" : nameOf(mine.ids[0])}`));
       if (confirm && !mine) {
-        action = button(confirm, () => { if (draft) send({ key, ids: [draft], saved: [] }); }, "primary", { "data-key": "confirm" });
+        action = button(confirm, () => { if (draft) send({ ids: [draft], saved: [] }); }, "primary", { "data-key": "confirm" });
         action.disabled = !draft;
       }
-      if (mine && role === "veggente") answers.push(result(`${nameOf(mine.ids[0])} ${isWolf(mine.ids[0]) ? "è un lupo" : "non è un lupo"}`, isWolf(mine.ids[0])));
+      if (mine && !answer && (role === "veggente" || role === "strega")) answers.push(result("Un momento, arriva la risposta…"));
+      if (mine && answer && role === "veggente") answers.push(result(`${nameOf(mine.ids[0])} ${answer.outcome === "wolf" ? "è un lupo" : "non è un lupo"}`, answer.outcome === "wolf"));
       if (mine && role === "mitomane") answers.push(result("Un momento, ti stai trasformando…"));
-      if (mine && role === "strega") {
+      if (mine && answer && role === "strega") {
         const target = mine.ids[0];
         const lost = people.length && dealtPlayers().filter(p => dead.includes(p.id));
-        if (!isWolf(target)) answers.push(result(`${nameOf(target)} non è un lupo: stanotte non salvi nessuno`));
-        else if (turn.used.includes(target)) answers.push(result(`${nameOf(target)} ti è già servito: devi scoprire un lupo diverso`));
-        else if (!lost.length) answers.push(result(`${nameOf(target)} è un lupo, ma non c’è nessuno da riportare in vita`));
+        if (answer.outcome === "no") answers.push(result(`${nameOf(target)} non è un lupo: stanotte non salvi nessuno`));
+        else if (answer.outcome === "used") answers.push(result(`${nameOf(target)} ti è già servito: devi scoprire un lupo diverso`));
+        else if (answer.outcome === "none") answers.push(result(`${nameOf(target)} è un lupo, ma non c’è nessuno da riportare in vita`));
         else {
           title = "Hai indovinato! Chi riporti in vita?";
-          grid = chips(lost, mine.saved || [], id => send({ ...mine, saved: mine.saved?.includes(id) ? [] : [id] }));
+          grid = chips(lost, mine.saved || [], id => send({ ids: mine.ids, saved: mine.saved?.includes(id) ? [] : [id] }));
           if (mine.saved?.length) answers.push(result(`Riporti in vita ${nameOf(mine.saved[0])}`));
         }
       }
@@ -1032,7 +1218,7 @@ function waitingText() {
   if (missing.length <= 3) return `Manca ancora: ${missing.map(p => p.name).join(", ")}.`;
   return `Mancano ancora ${missing.length} giocatori.`;
 }
-const startPlaying = () => updateRoom({ phase: "play", moment: "night", turn: null });
+const startPlaying = () => updateRoom({ phase: "play", moment: "night", turn: null }, { from: room.phase });
 const momentNow = () => room.moment || "night";
 
 async function showMyPower() {
@@ -1077,14 +1263,14 @@ function renderWaiting() {
   const lead = el("p", { class: "lead center", role: "status" });
   const list = el("ul", { class: `ready${manyPlayers() ? " many" : ""}` });
   const begin = before
-    ? button("Inizia ora la partita", () => updateRoom({ phase: "reveal" }))
+    ? button("Inizia ora la partita", () => updateRoom({ phase: "reveal" }, { from: "ready" }))
     : button("Inizia la prima notte", startPlaying);
   const mark = async p => { // telefono scarico o chiuso: garantisce il narratore
     const [question, text] = before
       ? [`${p.name} è pronto a giocare?`, "Puoi confermarlo tu, se non riesce a farlo dal suo telefono."]
       : [`${p.name} ha visto la carta?`, "Puoi confermarlo tu, se non riesce a farlo dal suo telefono."];
     const round = room.round;
-    if (await ask(question, text, "Conferma") && session && room.round === round) updateRoom({ [`people.${p.id}.${field}`]: round });
+    if (await ask(question, text, "Conferma") && session && room.round === round) updateRoom({ [`${field}.${p.id}`]: round });
   };
   refreshGame = () => {
     const all = dealtPlayers();
@@ -1226,7 +1412,8 @@ async function shareMoment(moment) {
   if (wanted !== moment) shareMoment(wanted);
 }
 
-// Ai telefoni si dice solo quale ruolo è chiamato e chi è già fuori gioco: ognuno capisce da sé se tocca a lui
+// Ai telefoni si dice solo quale ruolo è chiamato, chi è fuori gioco e quanti voti ha ognuno.
+// Il resto va in privato sulla carta di chi ne ha bisogno (privateChanges)
 const turnKey = roleId => `${room.round}-${narrator.night}-${roleId}`;
 const voteKey = () => turnKey("voto") + (narrator.runoff ? "-2" : ""); // il secondo voto riparte da zero
 function currentTurn() {
@@ -1235,24 +1422,58 @@ function currentTurn() {
     : narrator.stage === "day" && !winnerNow() && "voto";
   const out = narrator.verdict ? narrator.votedOut || "" : null; // esito del voto: "" se non esce nessuno
   const key = role === "voto" ? voteKey() : role && turnKey(role);
-  return role ? { key, role, dead: narrator.dead, out, only: role === "voto" && narrator.runoff || [], closed: narrator.manual === key, selfSaved: narrator.selfSaved, used: usedWolves() } : null;
+  // A votazione chiusa il conteggio è quello che ha deciso, anche se intanto arriva un altro voto
+  const votes = role === "voto" && (narrator.verdict && narrator.count || countVotes(key, narrator.dead, narrator.runoff));
+  return role ? { key, role, night: narrator.night, dead: narrator.dead, out, only: role === "voto" && narrator.runoff || [], closed: narrator.manual === key, count: votes || null } : null;
 }
-const turnText = turn => turn ? JSON.stringify([turn.key, turn.closed, turn.out, turn.dead, turn.selfSaved, turn.used]) : "";
+const turnText = turn => turn ? JSON.stringify([turn.key, turn.closed, turn.out, turn.dead, turn.only, turn.count && [Object.entries(turn.count.votes).sort(), turn.count.voted, turn.count.total]]) : "";
+// Cosa scrivere sulle singole carte: ai lupi i compagni, al comandante se si è già salvato, a veggente e strega la risposta
+function privateChanges(turn) {
+  if (!turn || turn.role === "voto" || !room.cards) return [];
+  const changes = [];
+  const put = (id, field, value) => {
+    if (JSON.stringify(room.cards[id]?.[field] ?? null) !== JSON.stringify(value)) changes.push({ path: ["roles", id], update: { [field]: value } });
+  };
+  const awake = turn.role === "mitomane" ? [] : holders(turn.role).filter(p => !isDead(p.id));
+  const team = turn.role === "lupo" && holders("lupo").map(p => p.id).sort();
+  awake.forEach(({ id }) => {
+    if (team) put(id, "pack", team);
+    if (turn.role === "comandante") put(id, "selfSaved", awake.length === 1 && !!narrator.selfSaved);
+    const target = pickOf(id, turn.key)?.ids[0];
+    if (!target || turn.closed) return;
+    const wolf = room.assignments[target] === "lupo";
+    if (turn.role === "veggente") put(id, "answer", { key: turn.key, outcome: wolf ? "wolf" : "no" });
+    if (turn.role === "strega") put(id, "answer", { key: turn.key, outcome: !wolf ? "no" : usedWolves().includes(target) ? "used" : narrator.dead.length ? "save" : "none" });
+  });
+  return changes;
+}
 let sharingTurn = false;
-async function shareTurn() {
+function pendingTurn() {
   const turn = currentTurn();
-  if (sharingTurn || turnText(turn) === turnText(room.turn)) return;
+  const also = privateChanges(turn);
+  // La chiamata si apre vuota una volta sola: tornando indietro si ritrovano le scelte già fatte
+  if (turn && room.calls?.[turn.role]?.key !== turn.key) also.push({ path: ["calls", turn.role], set: { key: turn.key, picks: {}, expiresAt: expiry() } });
+  const same = turnText(turn) === turnText(room.turn);
+  return { also, changes: same ? {} : { turn }, text: same && !also.length ? "" : turnText(turn) + JSON.stringify(also.map(x => [x.path, x.update])) };
+}
+async function shareTurn() {
+  if (sharingTurn) return;
+  let sent = "";
   sharingTurn = true;
-  const ok = await updateRoom({ turn });
+  // Si riscrive solo se intanto è cambiato qualcosa, mai due volte la stessa cosa
+  while (session && room.phase === "play" && narrator && isNarrator()) {
+    const { also, changes, text } = pendingTurn();
+    if (!text || text === sent) break;
+    sent = text;
+    if (!await updateRoom(changes, { also })) break;
+  }
   sharingTurn = false;
-  // Si riscrive solo se intanto è cambiato passo, mai due volte la stessa cosa
-  if (ok && session && room.phase === "play" && narrator && isNarrator() && turnText(currentTurn()) !== turnText(turn)) shareTurn();
 }
 
 // Le scelte arrivate dai telefoni compilano lo schermo del narratore, finché non segna lui a mano
 function hearPhones(step, awake) {
   const key = turnKey(step.role);
-  const picks = awake.map(p => pickOf(p, key));
+  const picks = awake.map(p => pickOf(p.id, key));
   if (narrator.manual === key || !picks.some(Boolean)) return "";
   const heard = key + JSON.stringify(picks.map(pick => pick && [pick.ids, pick.saved || []]));
   const all = field => [...new Set(picks.flatMap(pick => pick?.[field] || []))];
@@ -1325,16 +1546,15 @@ function nightScreen() {
       storeNarrator();
       renderNarrator();
       toTop("smooth"); // in alto si vede la carta che si trasforma
-      const changes = { [`assignments.${me}`]: roleOfFace(face) };
-      if (roleOfFace(face) === "contadino") changes[`people.${me}.face`] = { id: face, round: room.round };
-      if (!await updateRoom(changes) && narrator) {
+      const card = { role: roleOfFace(face), since: 2, face: roleOfFace(face) === "contadino" ? face : DELETE };
+      if (!await updateRoom({}, { also: [{ path: ["roles", me], update: card }] }) && narrator) {
         narrator.copied = before;
         storeNarrator();
         renderNarrator();
       }
     };
     // Dal telefono il Mitomane indica una persona: qui diventa il ruolo di quella persona
-    const wanted = pickOf(awake[0], turnKey("mitomane"))?.ids[0];
+    const wanted = pickOf(me, turnKey("mitomane"))?.ids[0];
     const target = wanted && dealtPlayers().find(p => p.id === wanted);
     if (target && !narrator.copied && narrator.manual !== turnKey("mitomane") && narrator.tried !== wanted) {
       narrator.tried = wanted;
@@ -1451,7 +1671,7 @@ function dayScreen() {
   }
   const key = voteKey();
   const runoff = narrator.runoff;
-  const count = countVotes(key, narrator.dead, runoff);
+  const count = narrator.verdict && narrator.count || countVotes(key, narrator.dead, runoff);
   const goOn = () => advance(() => {
     if (narrator.votedOut) narrator.dead = [...narrator.dead, narrator.votedOut];
     narrator.votedOut = null;
@@ -1487,6 +1707,7 @@ function dayScreen() {
     if (!final) return;
     narrator.manual = key;
     narrator.votedOut = final.out;
+    narrator.count = final;
     // Prima parità: secondo voto tra chi ha pareggiato. Se pareggiano ancora, non esce nessuno
     advance(() => { if (final.first.length > 1 && !runoff) narrator.runoff = final.first; else narrator.verdict = true; });
   });
@@ -1567,17 +1788,8 @@ async function keepScreenOn(on) {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && wantScreenOn) keepScreenOn(true); });
 
 // ---------------------------------------------------------------- FINALE
-function finish(winner, dead) {
-  return updateRoom({
-    phase: "end",
-    result: {
-      winner,
-      players: dealtPlayers().map(p => ({
-        name: p.name, farmer: farmerOf(p), role: room.assignments[p.id], dealt: room.dealt[p.id], dead: dead.includes(p.id)
-      }))
-    }
-  });
-}
+// A partita finita le regole aprono le carte a tutti: qui basta dire chi ha vinto e chi era fuori gioco
+const finish = (winner, dead) => updateRoom({ phase: "end", result: { winner, dead } }, { from: "play" });
 
 const VICTORY = {
   villaggio: { src: "img/vince-villaggio.webp", alt: "Contadini, comandante, strega e veggente avanzano insieme davanti al villaggio salvo" },
@@ -1600,8 +1812,8 @@ function renderEnd() {
       el("strong", {}, p.name),
       el("small", {}, [p.dealt !== p.role && `Trasformato in ${labelOf(p.role, p)}`, p.dead && "Fuori gioco"].filter(Boolean).join(" · "))))),
     isHost() ? button("Rigioca con lo stesso gruppo", () => updateRoom({
-      phase: "lobby", createdAt: Date.now(), assignments: DELETE, dealt: DELETE, result: DELETE, moment: DELETE, turn: DELETE
-    })) : el("p", { class: "note center" }, "L’host può far partire subito un’altra partita."),
+      phase: "lobby", createdAt: serverTime(), expiresAt: expiry(), inGame: DELETE, result: DELETE, moment: DELETE, turn: DELETE
+    }, { from: "end" })) : el("p", { class: "note center" }, "L’host può far partire subito un’altra partita."),
     button(isHost() ? "Chiudi la stanza" : "Esci dalla stanza", leaveRoom, "ghost")
   ];
   const heading = el("h1", { class: `title huge center win-${winner}`, tabindex: "-1" }, title);
@@ -1730,11 +1942,23 @@ window.visualViewport?.addEventListener("resize", () => {
   document.documentElement.style.setProperty("--keyboard", `${keyboard}px`);
 });
 const invited = slug(new URLSearchParams(location.search).get("stanza") || "");
-if (session?.roomId && session?.playerId && (!invited || invited === session.roomId)) {
-  listen();
-} else {
-  session = null;
+const invitedCode = /^#[A-Za-z0-9]{6}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : "";
+const resuming = session?.roomId && session?.playerId && (!invited || invited === session.roomId) ? session : null;
+session = null;
+const welcome = () => {
   syncNav();
-  if (invited) showInvite(invited);
+  if (invited) showInvite(invited, invitedCode);
+};
+if (!resuming) welcome();
+else {
+  session = resuming;
+  syncNav();
+  // Si rientra solo con la propria identità: un id copiato da un altro telefono non basta
+  authReady.then(user => {
+    if (user?.uid === resuming.playerId) return listen();
+    session = null;
+    save(SESSION_KEY, null);
+    welcome();
+  });
 }
 showView("home");
