@@ -155,6 +155,8 @@ input[type="text"] {
 .switch:checked:active::before { transform: translateX(20px) scale(1.12); }
 
 :focus-visible { outline: 3px solid var(--cream); outline-offset: 3px; }
+/* Con il dito il contorno non serve: resta per chi si sposta con la tastiera */
+.by-touch :focus-visible:not(input) { outline: 0; }
 
 /* ---- VETRO ---- */
 .tabs, .dock, .sticky-actions, .stage-bar .chip, .stage-bar .eyebrow, .btn.glass, .stepper button, .cue, .toast {

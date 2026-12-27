@@ -230,6 +230,10 @@ const players = () => everyone().filter(p => p.id !== room.narratorId);
 const dealtPlayers = () => everyone().filter(p => room.assignments?.[p.id]);
 const nameOf = id => room.people[id]?.name || "Giocatore";
 
+// Safari mostra il contorno di selezione anche a chi tocca: si ricorda se si usa il dito o la tastiera
+addEventListener("pointerdown", () => document.documentElement.classList.add("by-touch"), true);
+addEventListener("keydown", e => { if (e.key === "Tab") document.documentElement.classList.remove("by-touch"); }, true);
+
 // ---------------------------------------------------------------- NAVIGAZIONE
 let currentView = "home";
 let scene = "";      // ora del giorno richiesta dalla partita
