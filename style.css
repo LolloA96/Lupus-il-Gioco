@@ -273,12 +273,6 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .surprise.small { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 16px; margin: 12px 0; text-align: left; }
 .surprise.small .title { font-size: 1.625rem; }
 .surprise.small .hint { margin-top: 4px; font-size: 0.9375rem; color: var(--muted); }
-.surprise.small .surprise-name { grid-area: 1 / 2; }
-.surprise-hold { position: relative; }
-.surprise.small .surprise-hold { grid-area: 1 / 1; height: 112px; z-index: 5; }
-.surprise.small .flip { position: absolute; left: 0; top: 50%; width: 280px; margin: -140px 0 0; transform: scale(0.4); transform-origin: 0 50%; transition: transform 0.4s var(--spring); }
-.surprise.small .flip.open { transform: none; }
-.surprise.small .touch { width: 112px; height: 112px; margin: -56px; border-width: 4px; }
 .show-omen { width: 100%; padding: 0; border: 0; background: none; color: var(--cream); font: inherit; cursor: pointer; transition: transform 0.35s var(--spring); }
 .show-omen:active { transform: scale(0.97); transition-duration: 0.08s; }
 .show-omen img { display: block; width: 112px; height: 112px; border-radius: 7%; }
@@ -645,21 +639,25 @@ body:has(.view:not(.hidden) > :is(.ending:not(.open), .wait-start)) .floating-na
 .zoom.full[open] { grid-template-rows: auto auto auto; align-content: center; gap: 20px; padding: 24px; text-align: center; color: var(--cream); }
 .zoom.full::backdrop { transition: background 0.3s; }
 .zoom.full.on::backdrop { background: #07131f; }
-.zoom.full .zoom-card { grid-row: 2; width: min(100vw - 48px, 42dvh, 420px); }
-.zoom.full .zoom-card img { display: block; width: 100%; height: 100%; border-radius: 7%; }
+.zoom.full .zoom-card { grid-row: 2; width: min(100vw - 40px, 50dvh, 460px); }
+.zoom.full .zoom-inner { transform: none; }
+.zoom.full .turned .zoom-inner { transform: rotateY(180deg); }
+.zoom.full .zoom-back { font-size: clamp(1.0625rem, 5vw, 1.375rem); text-align: center; }
 .zoom-head { grid-row: 1; }
 .zoom-text { grid-row: 3; max-width: 32rem; font-size: clamp(1.125rem, 5vw, 1.375rem); font-weight: 600; line-height: 1.35; }
 .zoom-text .sign { margin-top: 12px; color: var(--gold); }
-.zoom-text .note { margin-top: 16px; font-weight: 400; }
+.zoom-text .note { margin: 0; font-weight: 400; }
+.zoom-text .btn { margin-top: 20px; }
 .zoom-head, .zoom-text { opacity: 0; transition: opacity 0.25s; }
 .on .zoom-head, .on .zoom-text { opacity: 1; transition: opacity 0.4s 0.2s; }
 @media (max-height: 700px) {
   .zoom.full[open] { gap: 12px; padding: 16px; }
-  .zoom.full .zoom-card { width: min(100vw - 48px, 30dvh); }
+  .zoom.full .zoom-card { width: min(100vw - 40px, 42dvh); }
   .zoom-head .title { margin: 0; font-size: 2.5rem; }
   .zoom-text { font-size: 1.0625rem; line-height: 1.3; }
   .zoom-text p { margin: 0; }
-  .zoom-text :is(.sign, .note) { margin-top: 8px; }
+  .zoom-text .sign { margin-top: 8px; }
+  .zoom-text .btn { margin-top: 10px; }
 }
 .rules-container li { margin-bottom: 10px; }
 

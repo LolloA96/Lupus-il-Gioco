@@ -688,6 +688,7 @@ function renderGame() {
   if (signature === gameSignature && refreshGame) return refreshGame();
   gameSignature = signature;
   if (!waitingForStart()) closeRules();
+  if (zoom.open && zoom.classList.contains("full")) resetRoleCard(); // il turno è cambiato: la carta del presagio non resta aperta
   refreshGame = null;
   keepScreenOn(room.phase === "play"); // così tutti vedono cambiare il cielo
   if (room.phase !== "play") Sounds.stopAll();
@@ -859,7 +860,7 @@ const MAX_SURPRISES = SURPRISES.length;
 const surpriseOf = id => SURPRISES.find(x => x.id === id);
 // Si annuncia solo il nome: la regola è sul retro, un tocco gira la carta e un altro la rigira
 let openOmen = ""; // il presagio girato: resta girato anche se la schermata si aggiorna
-function surpriseCard(id, { small } = {}) {
+function surpriseCard(id) {
   const { label, text } = surpriseOf(id), key = `${room.turn?.key}/${id}`;
   const hint = el("p", { class: "hint", "aria-hidden": "true" });
   const card = el("button", { type: "button", class: "flip", "data-key": `omen-${id}`, onclick: () => {
@@ -875,30 +876,42 @@ function surpriseCard(id, { small } = {}) {
     const open = openOmen === key;
     card.classList.toggle("open", open);
     card.setAttribute("aria-label", open ? `${label}. ${text} Tocca per rigirare la carta.` : `${label}. Tocca per leggere la regola.`);
-    hint.textContent = open ? "Tocca per rigirarla" : small ? "Tocca per la regola" : "Tocca per leggere la regola";
+    hint.textContent = open ? "Tocca per rigirarla" : "Tocca per leggere la regola";
   };
   show();
   card.classList.toggle("invite", openOmen !== key);
-  return el("div", { class: `surprise${small ? " small" : ""}` },
-    small && el("div", { class: "surprise-name" }, el("p", { class: "eyebrow" }, "Un presagio"), el("p", { class: "title" }, label), hint),
-    el("div", { class: "surprise-hold" }, card),
-    !small && hint);
+  return el("div", { class: "surprise" }, card, hint);
 }
-// Per chi conduce: la miniatura si apre a tutto schermo, da mostrare in silenzio a chi non usa il telefono
+// Di notte la carta è piccola: un tocco la apre al centro a tutto schermo, un altro la gira sulla regola
 const OMEN_SIGNS = {
   "luna-di-sangue": ["ai lupi", "Indicate insieme la prima vittima, poi la seconda."],
   morso: ["ai lupi", "Un dito per divorare, due dita per mordere."],
   "doppia-visione": ["alla Veggente", "Indica una persona alla volta."]
 };
-function omenToShow(id) {
+// `showing`: la apre chi conduce, per mostrarla in silenzio a chi non usa il telefono
+function omenThumb(id, { showing } = {}) {
   const { label, text } = surpriseOf(id), [who, sign] = OMEN_SIGNS[id];
-  return el("button", { type: "button", class: "surprise small show-omen", "data-key": "omen", "aria-label": `${label}: apri a tutto schermo e mostrala ${who}`,
-    onclick: e => openZoom(e.currentTarget.querySelector("img"),
-      el("button", { type: "button", class: "zoom-card", "aria-label": "Chiudi" }, el("img", { src: cardImg(id), alt: "" })),
+  const open = thumb => {
+    const hint = el("p", { class: "note", role: "status" });
+    const card = el("button", { type: "button", class: "zoom-card", onclick: e => { e.stopPropagation(); turn(!card.classList.contains("turned")); } },
+      el("span", { class: "zoom-inner" },
+        el("span", { class: "face" }, el("img", { src: cardImg(id), alt: "", draggable: "false" })),
+        el("span", { class: "face zoom-back" }, el("strong", { class: "zoom-title" }, label), el("span", {}, text))));
+    const turn = on => {
+      card.classList.toggle("turned", on);
+      card.setAttribute("aria-label", on ? `${label}. ${text} Tocca per rigirare la carta.` : `${label}. Tocca per leggere la regola.`);
+      hint.textContent = on ? "Tocca la carta per rigirarla" : "Tocca la carta per leggere la regola";
+    };
+    turn(false);
+    openZoom(thumb, card,
       el("div", { class: "zoom-head" }, el("p", { class: "eyebrow" }, "Un presagio"), el("p", { class: "title huge" }, label)),
-      el("div", { class: "zoom-text" }, el("p", {}, text), el("p", { class: "sign" }, sign), el("p", { class: "note" }, "Tocca per chiudere"))) },
+      el("div", { class: "zoom-text" }, hint, showing && el("p", { class: "sign" }, sign), button("Chiudi", () => {}, "outline")));
+  };
+  return el("button", { type: "button", class: "surprise small show-omen", "data-key": "omen", "aria-label": `${label}: apri la carta a tutto schermo${showing ? ` e mostrala ${who}` : ""}`,
+    onclick: e => open(e.currentTarget.querySelector("img")) },
     el("img", { src: smallImg(id), alt: "", width: 540, height: 540 }),
-    el("span", { class: "surprise-name" }, el("span", { class: "eyebrow" }, "Un presagio"), el("span", { class: "title" }, label), el("span", { class: "hint" }, `Toccala e mostrala ${who}`)));
+    el("span", { class: "surprise-name" }, el("span", { class: "eyebrow" }, "Un presagio"), el("span", { class: "title" }, label),
+      el("span", { class: "hint" }, showing ? `Toccala e mostrala ${who}` : "Tocca per aprirla")));
 }
 const playsSurprises = () => Number.isInteger(room.surprises);
 const suggestedSurprises = n => n >= 12 ? 3 : n >= 8 ? 2 : 1;
@@ -1364,11 +1377,11 @@ function renderTurn() {
         const chosen = picks.filter(pick => pick?.ids.length).length;
         const { ids: [victim, second], bite: bites } = packChoice(picks, team.length, moon);
         const told = pick => `${pick.bite ? "vuole mordere" : "ha scelto"} ${pick.ids.map(nameOf).join(" e ")}`;
-        if (moon) grid = [surpriseCard(turn.omen, { small: true }), grid];
+        if (moon) grid = [omenThumb(turn.omen), grid];
         if (bite) {
           title = "";
           const mode = !!(biting ?? mine?.bite);
-          grid = [surpriseCard("morso", { small: true }), biteSwitch(mode, value => {
+          grid = [omenThumb("morso"), biteSwitch(mode, value => {
             biting = value;
             if (mine?.ids.length) send({ ids: mine.ids, saved: [], bite: value }); else refreshGame();
           }), script(mode ? "Chi volete mordere?" : question), grid];
@@ -1390,7 +1403,7 @@ function renderTurn() {
         action.disabled = !enough;
         if (twice) {
           title = "";
-          grid = [surpriseCard("doppia-visione", { small: true }), script("Chi vuoi scoprire? Scegline due."), grid];
+          grid = [omenThumb("doppia-visione"), script("Chi vuoi scoprire? Scegline due."), grid];
         }
       }
       if (mine && !answer && (role === "veggente" || role === "strega")) answers.push(result("Un momento, arriva la risposta…"));
@@ -1915,9 +1928,9 @@ function nightScreen() {
   } else if (awake.length) {
     const pack = step.role === "lupo", moon = pack && omenIs("luna-di-sangue"), bite = pack && omenIs("morso");
     const max = moon ? 2 : pack ? 1 : awake.length * (twice ? 2 : 1);
-    if (moon) parts.push(omenToShow("luna-di-sangue"));
-    if (twice) parts.push(omenToShow("doppia-visione"));
-    if (bite) parts.push(omenToShow("morso"),
+    if (moon) parts.push(omenThumb("luna-di-sangue", { showing: true }));
+    if (twice) parts.push(omenThumb("doppia-visione", { showing: true }));
+    if (bite) parts.push(omenThumb("morso", { showing: true }),
       biteSwitch(narrator.bite, value => { byHand(); narrator.bite = value; storeNarrator(); renderNarrator(); }));
     const pick = id => {
       byHand();
@@ -2408,6 +2421,7 @@ function openZoom(thumb, card, ...texts) {
 function closeRoleCard() {
   if (!zoom.open || !zoom.classList.contains("on")) return;
   const card = zoom.firstChild;
+  card.classList.remove("turned");
   zoom.classList.remove("on");
   placeOnThumb(card);
   setTimeout(() => { if (zoom.firstChild === card) resetRoleCard(); }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 480);
