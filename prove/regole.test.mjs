@@ -4,13 +4,15 @@ import { test, before, after, beforeEach } from "node:test";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
 import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, where, writeBatch, runTransaction, serverTimestamp, deleteField, Timestamp } from "firebase/firestore";
 
-const rules = readFileSync(process.env.RULES || new URL("../firestore.rules", import.meta.url), "utf8");
+const rules = readFileSync(process.env.RULES || new URL("../firestore.rules", import.meta.url), "utf8")
+  .replace(/me\(\) in \['[^\]]*'\]/, "me() in ['a', 'b', 'c', 'd', 'h', 'z']"); // nelle prove gli account che creano sono questi
 let env;
 before(async () => { env = await initializeTestEnvironment({ projectId: "demo-lupus-regole", firestore: { host: "127.0.0.1", port: 8181, rules } }); });
 after(() => env.cleanup());
 beforeEach(() => env.clearFirestore());
 
-const as = uid => env.authenticatedContext(uid).firestore();
+const as = uid => env.authenticatedContext(uid, { firebase: { sign_in_provider: "password" } }).firestore();
+const anonymous = uid => env.authenticatedContext(uid, { firebase: { sign_in_provider: "anonymous" } }).firestore();
 const seed = write => env.withSecurityRulesDisabled(ctx => write(ctx.firestore()));
 const R = "rooms/villa", now = () => Timestamp.now(), ago = h => Timestamp.fromMillis(Date.now() - h * 36e5);
 const GAME = { l1: "lupo", l2: "lupo", c: "comandante", v: "veggente", s: "strega", m: "mitomane", x: "contadino", y: "contadino" };
@@ -132,12 +134,14 @@ test("Vendetta: sceglie solo chi è stato eliminato, e solo tra chi lo ha votato
 });
 
 test("creazione: solo a proprio nome, una ogni dieci secondi, senza rubare un nome occupato", async () => {
-  const create = (uid, id, extra = {}) => {
-    const db = as(uid), b = writeBatch(db);
+  const create = (uid, id, extra = {}, who = as) => {
+    const db = who(uid), b = writeBatch(db);
     b.set(doc(db, `limits/${uid}`), { at: serverTimestamp() });
     b.set(doc(db, `rooms/${id}`), { createdAt: serverTimestamp(), expiresAt: now(), roomName: "Villa", phase: "lobby", invite: "ABCDEF", hostId: uid, narratorId: null, people: { [uid]: person("Anna") }, ...extra });
     return b.commit();
   };
+  await assertFails(create("a", "villa", {}, anonymous)); // senza login non si crea
+  await assertFails(create("estraneo", "villa")); // registrarsi da soli non basta
   await assertSucceeds(create("a", "villa"));
   await assertFails(create("a", "villa-2"));
   await assertFails(create("b", "villa"));
@@ -166,8 +170,9 @@ test("inviti: servono codice giusto, stanza aperta e non scaduta; il codice nuov
   await assertSucceeds(join("n"));
   await assertFails(updateDoc(doc(as("n"), R), { "people.n.name": "Host" }));
   await assertSucceeds(key("w", "ABCDEF"));
-  await assertFails(updateDoc(doc(as("n"), R), { invite: "GGGGGG" }));
-  await assertSucceeds(updateDoc(doc(as("h"), R), { invite: "GGGGGG" }));
+  await assertFails(updateDoc(doc(as("n"), R), { invite: "GGGGGG", createdAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(as("h"), R), { createdAt: serverTimestamp() })); // le 12 ore si rinnovano solo col codice
+  await assertSucceeds(updateDoc(doc(as("h"), R), { invite: "GGGGGG", createdAt: serverTimestamp() }));
   await assertFails(getDoc(doc(as("w"), R)));
   await assertFails(join("w"));
   await seed(db => updateDoc(doc(db, R), { createdAt: ago(13) }));
@@ -189,11 +194,11 @@ test("codici: portano alla stanza, li registra solo chi l'ha creata, non si elen
   await assertSucceeds(put("h", "ABCDEF", "villa"));
   await assertFails(deleteDoc(doc(as("z"), "codes/ABCDEF")));
   // Un'altra stanza non può prendersi un codice in uso
-  const steal = () => { const db = as("z"), b = writeBatch(db); b.update(doc(db, "rooms/altra"), { invite: "ABCDEF" }); b.set(doc(db, "codes/ABCDEF"), { room: "altra", expiresAt: now() }); return b.commit(); };
+  const steal = () => { const db = as("z"), b = writeBatch(db); b.update(doc(db, "rooms/altra"), { invite: "ABCDEF", createdAt: serverTimestamp() }); b.set(doc(db, "codes/ABCDEF"), { room: "altra", expiresAt: now() }); return b.commit(); };
   await assertFails(steal());
   // Codice nuovo: il vecchio sparisce nello stesso istante
   const db = as("h"), b = writeBatch(db);
-  b.update(doc(db, R), { invite: "GGGGGG" }); b.delete(doc(db, "codes/ABCDEF")); b.set(doc(db, "codes/GGGGGG"), { room: "villa", expiresAt: now() });
+  b.update(doc(db, R), { invite: "GGGGGG", createdAt: serverTimestamp() }); b.delete(doc(db, "codes/ABCDEF")); b.set(doc(db, "codes/GGGGGG"), { room: "villa", expiresAt: now() });
   await assertSucceeds(b.commit());
   await assertSucceeds(steal()); // ora è libero
   const close = writeBatch(db); close.delete(doc(db, "codes/GGGGGG")); close.delete(doc(db, R));
@@ -404,4 +409,22 @@ test("uscita e chiusura: ognuno esce da sé, chiude solo l'host", async () => {
   ["lupo", "voto"].forEach(r => b.delete(doc(db, `${R}/calls/${r}`)));
   b.delete(doc(db, R));
   await assertSucceeds(b.commit());
+});
+
+test("rivincita: riparte la partita, ma l'invito non si allunga", async () => {
+  await seed(db => setDoc(doc(db, R), base({ phase: "end", round: 100, inGame: ids, result: { winner: "lupi", dead: [] } })));
+  const again = extra => updateDoc(doc(as("h"), R), { phase: "lobby", expiresAt: now(), inGame: deleteField(), result: deleteField(), ...extra });
+  await assertFails(again({ createdAt: serverTimestamp() }));
+  await assertSucceeds(again({}));
+});
+
+test("invito scaduto: non entra nessuno, chi è dentro continua, il codice nuovo riapre", async () => {
+  await seed(db => setDoc(doc(db, R), base({ createdAt: ago(13) })));
+  const key = (uid, code) => setDoc(doc(anonymous(uid), `${R}/keys/${uid}`), { code, expiresAt: now() });
+  await assertFails(key("n", "ABCDEF"));
+  await assertSucceeds(updateDoc(doc(anonymous("x"), R), { "people.x.farmer": "contadina" }));
+  await assertSucceeds(updateDoc(doc(as("h"), R), { invite: "GGGGGG", createdAt: serverTimestamp() }));
+  await assertFails(key("n", "ABCDEF"));
+  await assertSucceeds(key("n", "GGGGGG"));
+  await assertSucceeds(updateDoc(doc(anonymous("n"), R), { "people.n": person("n") }));
 });

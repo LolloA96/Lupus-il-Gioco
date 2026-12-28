@@ -98,6 +98,23 @@ body.narrating, body:has(.view:not(.hidden) > :is(.ending:not(.open), .wait-star
 .home-invite .title { margin-bottom: 20px; }
 .home-invite label { display: block; margin-bottom: 6px; font-weight: 600; }
 .home-invite input { text-align: center; }
+.login { padding-top: 56px; background: linear-gradient(transparent, rgba(4, 14, 24, 0.86) 110px); }
+.login .title { margin-bottom: 16px; }
+.login .lead { margin: 0 0 16px; color: var(--cream); text-wrap: balance; }
+.login label, .login input { text-align: left; }
+.login input { margin-bottom: 14px; }
+.expired { margin-bottom: 18px; padding: 14px 16px; border-radius: 20px; background: rgba(4, 14, 24, 0.62); text-align: center; }
+.expired strong { display: block; margin-bottom: 2px; color: var(--gold); font-size: 1.125rem; }
+.codeline { margin: 8px 0 14px; font-size: 1.125rem; }
+.codeline .code { font-size: 1.5rem; }
+.valid { margin: 12px 0 0; }
+@media (max-height: 700px) {
+  .home:has(.login:not(.hidden)) { padding-top: 20px; }
+  .home:has(.login:not(.hidden)) .home-logo { width: 42%; }
+  .login { padding-top: 24px; padding-bottom: 8px; }
+  .login :is(.title, .lead) { margin-bottom: 10px; }
+  .login input { margin-bottom: 10px; }
+}
 @keyframes logo-in { from { opacity: 0; transform: translateY(-24px) scale(0.94); } }
 @keyframes rise { from { opacity: 0; transform: translateY(40px); } }
 
@@ -123,7 +140,7 @@ body.narrating, body:has(.view:not(.hidden) > :is(.ending:not(.open), .wait-star
 .panel label:not(.row) { display: block; margin-bottom: 6px; font-weight: 600; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; }
 
-input[type="text"] {
+input:is([type="text"], [type="email"], [type="password"]) {
   width: 100%;
   padding: 14px 16px;
   margin-bottom: 16px;

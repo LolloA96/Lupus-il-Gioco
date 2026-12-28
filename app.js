@@ -83,6 +83,8 @@ const newCode = () => Array.from({ length: 6 }, () => CODE[random(CODE.length)])
 const cleanName = text => text.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").trim();
 const serverTime = () => firebase.firestore.FieldValue.serverTimestamp();
 // Serve alla pulizia automatica di Firestore (TTL), se attivata: dopo un giorno i dati si possono buttare
+const INVITE_HOURS = 12; // uguale nelle regole di Firestore
+const inviteExpiry = from => firebase.firestore.Timestamp.fromMillis(from + INVITE_HOURS * 60 * 60 * 1000);
 const expiry = () => firebase.firestore.Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -224,7 +226,7 @@ async function updateRoom(changes, { from, also = [] } = {}) {
     if (Object.keys(changes).length) to.update(ref, changes);
     // Il codice nuovo prende il posto del vecchio; con «Gioca ancora» l'invito riparte da capo
     if (changes.invite) to.delete(codeRef(room.invite));
-    if (changes.invite || changes.createdAt) to.set(codeRef(changes.invite || room.invite), codeEntry(session.roomId));
+    if (changes.invite) to.set(codeRef(changes.invite), codeEntry(session.roomId, changes.createdAt ? Date.now() : inviteStart()));
     also.forEach(({ path, set, update }) => set ? to.set(ref.collection(path[0]).doc(path[1]), set) : to.update(ref.collection(path[0]).doc(path[1]), update));
   };
   try {
@@ -260,6 +262,14 @@ async function identity() {
   await authReady;
   return (auth.currentUser || (await auth.signInAnonymously()).user).uid;
 }
+// Con l'account si creano le partite; chi gioca resta anonimo. L'accesso rimane attivo sul telefono
+let hasAccount = false;
+auth.onAuthStateChanged(user => {
+  hasAccount = !!user && !user.isAnonymous;
+  accountKnown = true;
+  syncNav();
+});
+let accountKnown = false; // finché non si sa, la Home non mostra pulsanti che poi cambierebbero
 
 // ---------------------------------------------------------------- LETTURA STANZA
 const isHost = () => room?.hostId === session?.playerId;
@@ -321,7 +331,10 @@ function syncNav() {
   $("navHomeLabel").textContent = session ? "Partita" : "Home";
   $("navHome").setAttribute("aria-label", session ? "Partita" : "Home");
   $("navNew").classList.toggle("hidden", !!session);
-  $("homeActions").classList.toggle("hidden", !!session || !!invitedTo);
+  $("homeActions").classList.toggle("hidden", !!session || !!invitedTo || loggingIn || !accountKnown);
+  $("homeGuest").classList.toggle("hidden", hasAccount);
+  $("homeHost").classList.toggle("hidden", !hasAccount);
+  forms.formLogin.classList.toggle("hidden", !!session || !!invitedTo || !loggingIn);
   $("homeResume").classList.toggle("hidden", !session);
 }
 // Il telefono risponde al tocco solo con questo ascoltatore attivo (iOS)
@@ -331,15 +344,59 @@ $("navRules").addEventListener("click", () => showView("rules"));
 $("navNew").addEventListener("click", chooseVersion);
 $("btnOpenCreate").addEventListener("click", chooseVersion);
 $("btnOpenJoin").addEventListener("click", () => openForm("formJoin"));
+$("btnOpenLogin").addEventListener("click", () => showLogin(true));
+$("btnLoginBack").addEventListener("click", () => showLogin(false));
+$("btnForgot").addEventListener("click", forgotPassword);
+$("btnLogout").addEventListener("click", async () => {
+  if (await ask("Uscire dall’account?", "Per creare una partita dovrai accedere di nuovo.", "Esci", "danger")) auth.signOut();
+});
 $("btnOpenRules").addEventListener("click", () => showView("rules"));
 
 // ---------------------------------------------------------------- INGRESSO
 let invitedTo = ""; // stanza ricevuta con il link o il QR code
 let heldInvite = null; // invito messo da parte mentre si prova a rientrare in una stanza con lo stesso nome
-const forms = Object.fromEntries(["formCreate", "formJoin", "formJoinLink"].map(id => [id, $(id)]));
+const forms = Object.fromEntries(["formCreate", "formJoin", "formJoinLink", "formLogin"].map(id => [id, $(id)]));
 const nameInputs = ["inputNameCreate", "inputNameJoin", "inputNameLink"].map($);
 
+// --- Account di chi crea le partite
+let loggingIn = false;
+function showLogin(on) {
+  loggingIn = on;
+  forms.formLogin.querySelector(".form-error").textContent = "";
+  $("inputPassword").value = "";
+  showExpired(false);
+  if (currentView !== "home") showView("home");
+  syncNav();
+}
+async function logIn() {
+  try {
+    await auth.signInWithEmailAndPassword($("inputEmail").value.trim(), $("inputPassword").value);
+  } catch (err) {
+    if (err.code === "auth/too-many-requests") throw friendly("Troppi tentativi. Aspetta qualche minuto e riprova.");
+    // Non si dice quale dei due è sbagliato: non si deve capire quali email hanno un account
+    if (/invalid|wrong-password|user-not-found|user-disabled/.test(err.code) || /INVALID_LOGIN_CREDENTIALS/.test(err.message)) throw friendly("Email o password non corretti.");
+    throw err;
+  }
+  document.activeElement?.blur();
+  showLogin(false);
+}
+async function forgotPassword() {
+  const error = forms.formLogin.querySelector(".form-error"), email = $("inputEmail").value.trim();
+  error.textContent = "";
+  if (!email || !$("inputEmail").checkValidity()) { error.textContent = "Scrivi prima la tua email."; return; }
+  try {
+    auth.languageCode = "it";
+    await auth.sendPasswordResetEmail(email);
+  } catch (err) {
+    if (err.code !== "auth/user-not-found") { error.textContent = "Connessione non riuscita. Riprova."; return; }
+  }
+  toast("Se l’email è giusta, riceverai un messaggio per cambiare la password.");
+}
+
+const showExpired = on => $("inviteExpired").classList.toggle("hidden", !on);
+
 function openForm(id) {
+  showExpired(false);
   const form = forms[id];
   form.querySelector(".form-error").textContent = "";
   openDialog(id === "formCreate" ? (withSurprises ? "Versione Presagi" : "Versione classica") : "Entra in una stanza", "", [], form);
@@ -348,6 +405,7 @@ function openForm(id) {
 // Prima della stanza si sceglie come giocare
 let withSurprises = false;
 function chooseVersion() {
+  if (!hasAccount) return showLogin(true);
   const option = (surprises, art, label, text) => el("button", {
     type: "button", class: "version", onclick: () => { withSurprises = surprises; openForm("formCreate"); }
   }, el("img", { src: smallImg(art), alt: "", width: 540, height: 540 }), el("span", {}, el("strong", {}, label), el("small", {}, text)));
@@ -365,6 +423,19 @@ function showInvite(roomId, code = "") {
   $("linkRoomName").textContent = invitedTo.replace(/-/g, " ");
   if (!roomId && location.search) history.replaceState(null, "", location.pathname);
   syncNav();
+  if (roomId && code) checkInvite(roomId, code);
+}
+// Un invito scaduto, o di una stanza chiusa, si scopre subito e non dopo aver scritto il nome
+async function checkInvite(roomId, code) {
+  try {
+    const me = await identity();
+    if (validInvite(await codeRef(code).get())) return;
+    const here = await db.collection("rooms").doc(roomId).get().catch(() => null);
+    if (here?.exists && here.data().people?.[me]) return; // chi era già dentro rientra anche dopo
+  } catch (err) { return console.error("Controllo invito:", err.code || err.message); } // senza rete si prova lo stesso a entrare
+  if (invitedTo !== roomId || session) return;
+  showInvite(null);
+  showExpired(true);
 }
 $("btnLinkBack").addEventListener("click", () => showInvite(null));
 
@@ -393,7 +464,10 @@ const friendly = message => Object.assign(new Error(message), { friendly: messag
 
 // Dal codice si arriva alla stanza: così per entrare non serve scriverne il nome
 const codeRef = code => db.collection("codes").doc(code);
-const codeEntry = roomId => ({ room: roomId, expiresAt: expiry() });
+const codeEntry = (roomId, from) => ({ room: roomId, expiresAt: inviteExpiry(from) });
+const validInvite = doc => doc.exists && doc.data().expiresAt.toMillis() > Date.now();
+// Le 12 ore partono da quando si crea la stanza o si cambia codice, non dalla rivincita
+const inviteStart = () => room.createdAt?.toMillis?.() ?? Date.now();
 
 let lastCreated = 0;
 async function createRoom(roomName, playerName, surprises = false) {
@@ -402,10 +476,11 @@ async function createRoom(roomName, playerName, surprises = false) {
   const roomId = slug(roomName);
   if (!roomId || !playerName) throw friendly("Scrivi il nome della stanza e il tuo nome.");
   if (Date.now() - lastCreated < 11000) throw friendly("Hai appena creato una stanza. Aspetta qualche secondo.");
+  if (!hasAccount) throw friendly("Per creare una partita devi accedere.");
   const playerId = await identity();
   const batch = db.batch();
   const invite = newCode();
-  batch.set(codeRef(invite), codeEntry(roomId));
+  batch.set(codeRef(invite), codeEntry(roomId, Date.now()));
   batch.set(db.collection("limits").doc(playerId), { at: serverTime() });
   batch.set(db.collection("rooms").doc(roomId), {
     createdAt: serverTime(),
@@ -437,7 +512,7 @@ async function joinRoom(roomName, playerName, code) {
   const playerId = await identity();
   if (!roomId) {
     const found = await codeRef(code).get();
-    if (!found.exists) throw friendly("Codice non valido. Chiedilo a chi è nella stanza.");
+    if (!validInvite(found)) throw friendly("Codice non valido o invito scaduto.");
     roomId = found.data().room;
   }
   const ref = db.collection("rooms").doc(roomId);
@@ -449,7 +524,7 @@ async function joinRoom(roomName, playerName, code) {
   try {
     await ref.collection("keys").doc(playerId).set({ code, expiresAt: expiry() });
   } catch (err) {
-    if (err.code === "permission-denied") throw friendly("Codice non valido, oppure la partita è già iniziata. Chiedi il codice a chi è nella stanza.");
+    if (err.code === "permission-denied") throw friendly("Invito non più valido, oppure la partita è già iniziata. Chiedi a chi è nella stanza.");
     throw err;
   }
   const join = () => db.runTransaction(async tx => {
@@ -477,6 +552,7 @@ async function joinRoom(roomName, playerName, code) {
 
 onSubmit("formCreate", () => createRoom($("inputRoomNameCreate").value.trim(), $("inputNameCreate").value.trim(), withSurprises));
 onSubmit("formJoin", () => joinRoom("", $("inputNameJoin").value.trim(), $("inputCodeJoin").value));
+onSubmit("formLogin", logIn);
 onSubmit("formJoinLink", () => joinRoom(invitedTo, $("inputNameLink").value.trim(), $("inputCodeLink").value));
 
 function rememberName(name) {
@@ -731,6 +807,20 @@ function qrImage() {
   return el("img", { class: "qr", src: qr.createDataURL(8, 16), alt: "QR code per entrare nella stanza" });
 }
 
+async function shareCode() {
+  const text = `Stanza ${room.roomName}, codice ${room.invite}`;
+  if (navigator.share) {
+    try { await navigator.share({ text }); } catch { /* annullato */ }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Codice copiato.");
+  } catch {
+    toast(text);
+  }
+}
+
 async function shareInvite() {
   const url = inviteLink();
   if (navigator.share) {
@@ -746,7 +836,7 @@ async function shareInvite() {
 }
 
 async function renewInvite() {
-  if (await ask("Cambiare il codice?", "Il QR code e il link già condivisi non varranno più. Chi è nella stanza ci resta.", "Cambia codice", "danger") && session) updateRoom({ invite: newCode() });
+  if (await ask("Cambiare codice e link?", "QR code, codice e link già condivisi non varranno più. Chi è nella stanza ci resta.", "Cambia", "danger") && session) updateRoom({ invite: newCode(), createdAt: serverTime() });
 }
 
 function renderLobby() {
@@ -767,6 +857,7 @@ function renderLobby() {
     farmer);
   const qr = el("div", { class: "qr-box" });
   const codeText = el("strong", { class: "code" });
+  const valid = el("p", { class: "note valid" });
   let shownCode = "";
   const picker = el("div", { class: "narrator-pick", role: "radiogroup", "aria-label": "Chi fa il narratore?" });
 
@@ -776,6 +867,9 @@ function renderLobby() {
       codeText.textContent = shownCode;
       if (host) qr.replaceChildren(...[qrImage()].filter(Boolean));
     }
+    const ends = inviteExpiry(inviteStart()).toMillis();
+    valid.textContent = ends < Date.now() ? "L’invito è scaduto. Per far entrare altri, cambia codice e link."
+      : `L’invito vale fino alle ${new Date(ends).toLocaleTimeString("it", { hour: "2-digit", minute: "2-digit" })}. Se chiudi la stanza, scade subito.`;
     list.replaceChildren(...everyone().map((p, i) => {
       const isNew = !knownPlayers.has(p.id);
       knownPlayers.add(p.id);
@@ -829,9 +923,12 @@ function renderLobby() {
     el("div", { class: "panel center" },
       host && el("p", { class: "qr-hint" }, "Inquadra con il telefono"),
       host && qr,
-      el("p", {}, "Codice: ", codeText),
-      button("Condividi il link", shareInvite, "outline"),
-      host && button("Cambia codice", renewInvite, "ghost")),
+      !host && el("p", {}, "Manca qualcuno? Mandagli il link o il codice."),
+      el("p", { class: "codeline" }, "Codice: ", codeText),
+      button("Condividi il link", shareInvite),
+      button("Condividi il codice", shareCode, "outline"),
+      host && button("Cambia codice e link", renewInvite, "ghost"),
+      host && valid),
     list,
     farmerPanel,
     host && el("div", { class: "panel" },
@@ -2281,7 +2378,7 @@ function renderEnd() {
       el("strong", {}, p.name),
       el("small", {}, [p.dealt !== p.role && `Trasformato in ${labelOf(p.role, p)}`, p.dead && "Fuori gioco"].filter(Boolean).join(" · "))))),
     isHost() ? button("Rigioca con lo stesso gruppo", () => updateRoom({
-      phase: "lobby", createdAt: serverTime(), expiresAt: expiry(), inGame: DELETE, result: DELETE, moment: DELETE, turn: DELETE
+      phase: "lobby", expiresAt: expiry(), inGame: DELETE, result: DELETE, moment: DELETE, turn: DELETE
     }, { from: "end" })) : el("p", { class: "note center" }, "L’host può far partire subito un’altra partita."),
     button(isHost() ? "Chiudi la stanza" : "Esci dalla stanza", leaveRoom, "ghost danger-text")
   ];
