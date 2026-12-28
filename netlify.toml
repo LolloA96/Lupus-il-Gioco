@@ -1,7 +1,7 @@
 # Online vanno solo i file del gioco: vecchie copie, prove e regole del database restano fuori
 [build]
   publish = "sito"
-  command = "rm -rf sito && mkdir -p sito/img && cp index.html style.css app.js firebase-config.js sounds.js movimento.js nomi.js villaggio.js favicon.png icon.png sito/ && cp -R img/carte img/villaggio img/*.webp img/*.svg sito/img/"
+  command = "rm -rf sito && mkdir -p sito/img && cp index.html style.css app.js firebase-config.js sounds.js movimento.js nomi.js villaggio.js favicon.png icon.png manifest.json sito/ && cp -R img/carte img/villaggio img/*.webp img/*.svg sito/img/"
 
 # Gli strumenti di prova non servono per pubblicare
 [build.environment]

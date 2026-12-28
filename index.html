@@ -8,6 +8,12 @@
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#101f27" />
+  <!-- Aggiunta alla schermata Home si apre a tutto schermo: lo sfondo arriva anche sotto l'ora e la batteria -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Lupus" />
+  <link rel="manifest" href="manifest.json" />
   <title>Lupus - Gioca con gli amici</title>
 
   <link rel="icon" type="image/png" href="favicon.png" />
@@ -17,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <!-- Il carattere dei titoli arriva in parallelo, senza bloccare la prima schermata -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="style.css?v=112" />
+  <link rel="stylesheet" href="style.css?v=113" />
 </head>
 <body class="at-home" data-scene="home">
   <!-- VILLAGGIO: sfondo di tutta la partita, animato da villaggio.js -->
@@ -44,6 +50,7 @@
       <!-- Senza account si entra in una stanza; con l'account si crea la partita. Sceglie app.js, appena sa se si è collegati -->
       <div id="homeActions" class="home-actions hidden">
         <div id="inviteExpired" class="expired hidden" role="status"><strong>Questo invito è scaduto</strong>Chiedi un nuovo link o un nuovo codice a chi è nella stanza.</div>
+        <div id="gameWaiting" class="expired hidden" role="status"><strong>La tua partita è ancora aperta</strong>Accedi per rientrare.</div>
         <div id="homeGuest">
           <button type="button" id="btnOpenJoin" class="btn primary">Entra in una stanza</button>
           <button type="button" id="btnOpenLogin" class="btn glass">Accedi per creare una partita</button>
@@ -56,6 +63,17 @@
       </div>
       <p id="homeResume" class="home-actions center hidden" role="status">Rientro nella partita…</p>
 
+      <!-- Dalla seconda volta, se si è scelto Face ID -->
+      <div id="faceLogin" class="home-invite login hidden">
+        <h2 class="title">Accedi</h2>
+        <p class="lead">Serve solo a chi crea la partita.</p>
+        <p class="form-error" role="alert"></p>
+        <button type="button" id="btnFace" class="btn primary">Accedi con <span class="face-name">Face ID</span></button>
+        <button type="button" id="btnFacePassword" class="btn glass">Usa email e password</button>
+        <button type="button" id="btnFaceBack" class="btn ghost">Indietro</button>
+        <button type="button" id="btnFaceForget" class="btn ghost danger-text">Togli <span class="face-name">Face ID</span></button>
+      </div>
+
       <!-- type, name e autocomplete servono a Password di Apple: salva l'account e lo ripropone con Face ID -->
       <form id="formLogin" class="home-invite login hidden" method="post">
         <h2 class="title">Accedi</h2>
@@ -63,7 +81,12 @@
         <label for="inputEmail">Email</label>
         <input type="email" id="inputEmail" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next" required />
         <label for="inputPassword">Password</label>
-        <input type="password" id="inputPassword" name="password" autocomplete="current-password" enterkeyhint="go" required />
+        <div class="secret">
+          <input type="password" id="inputPassword" name="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" enterkeyhint="go" required />
+          <button type="button" id="btnEye" class="eye" aria-label="Mostra la password" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="eye-off" d="M4 3l16 18"/></svg>
+          </button>
+        </div>
         <p class="form-error" role="alert"></p>
         <button class="btn primary">Accedi</button>
         <button type="button" id="btnForgot" class="btn ghost">Password dimenticata?</button>
@@ -74,9 +97,9 @@
         <p class="eyebrow">Ti hanno invitato nella stanza</p>
         <h2 class="title" id="linkRoomName"></h2>
         <div id="linkCode" class="hidden"><label for="inputCodeLink">Codice</label>
-          <input type="text" id="inputCodeLink" class="code" maxlength="6" minlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="next" /></div>
+          <input type="text" id="inputCodeLink" class="code" placeholder="6 lettere e numeri" maxlength="6" minlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="next" /></div>
         <label for="inputNameLink">Il tuo nome</label>
-        <input type="text" id="inputNameLink" maxlength="16" autocomplete="given-name" enterkeyhint="go" required />
+        <input type="text" id="inputNameLink" placeholder="Come ti chiami?" maxlength="16" autocomplete="given-name" enterkeyhint="go" required />
         <p class="form-error" role="alert"></p>
         <button class="btn primary">Entra nella stanza</button>
         <p class="motion-note hidden">L’iPhone ti chiederà l’accesso al movimento: serve solo a far muovere la carta.</p>
@@ -88,18 +111,18 @@
         <form id="formCreate" class="sheet-form">
           <button type="button" id="btnVersion" class="chip">Cambia versione</button>
           <label for="inputRoomNameCreate">Nome della stanza</label>
-          <input type="text" id="inputRoomNameCreate" maxlength="24" autocomplete="off" enterkeyhint="next" required />
+          <input type="text" id="inputRoomNameCreate" placeholder="Per esempio Villa Rossa" maxlength="24" autocomplete="off" enterkeyhint="next" required />
           <label for="inputNameCreate">Il tuo nome</label>
-          <input type="text" id="inputNameCreate" maxlength="16" autocomplete="given-name" enterkeyhint="go" required />
+          <input type="text" id="inputNameCreate" placeholder="Come ti chiami?" maxlength="16" autocomplete="given-name" enterkeyhint="go" required />
           <p class="form-error" role="alert"></p>
           <button class="btn primary">Crea la stanza</button>
           <p class="motion-note hidden">L’iPhone ti chiederà l’accesso al movimento: serve solo a far muovere la carta.</p>
         </form>
         <form id="formJoin" class="sheet-form">
           <label for="inputCodeJoin">Codice</label>
-          <input type="text" id="inputCodeJoin" class="code" maxlength="6" minlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="next" required />
+          <input type="text" id="inputCodeJoin" class="code" placeholder="6 lettere e numeri" maxlength="6" minlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="next" required />
           <label for="inputNameJoin">Il tuo nome</label>
-          <input type="text" id="inputNameJoin" maxlength="16" autocomplete="given-name" enterkeyhint="go" required />
+          <input type="text" id="inputNameJoin" placeholder="Come ti chiami?" maxlength="16" autocomplete="given-name" enterkeyhint="go" required />
           <p class="form-error" role="alert"></p>
           <button class="btn primary">Entra nella stanza</button>
           <p class="motion-note hidden">L’iPhone ti chiederà l’accesso al movimento: serve solo a far muovere la carta.</p>
@@ -130,7 +153,7 @@
         <ul>
           <li><strong>Si gioca dal vivo:</strong> il telefono serve per scoprire il ruolo e, se volete, per scegliere di notte e votare di giorno. Per il resto ci si guarda in faccia.</li>
           <li><strong>Entrare:</strong> chi crea la stanza mostra il QR code. Gli altri lo inquadrano e scrivono il nome. Chi non può inquadrarlo usa il link, oppure scrive il codice e il suo nome. L’invito vale 12 ore, o finché la stanza non viene chiusa.</li>
-          <li><strong>Creare una partita:</strong> serve un account. Chi gioca non deve registrarsi.</li>
+          <li><strong>Creare una partita:</strong> serve un account. Si accede a ogni apertura, anche con Face ID. Chi gioca non deve registrarsi.</li>
           <li><strong>Il via:</strong> con il narratore, ognuno tocca «Sono pronto». Quando ci sono tutti il narratore fa iniziare la partita e ognuno guarda la sua carta.</li>
           <li><strong>La carta:</strong> tieni premuto per vederla, rilascia per nasconderla. Puoi riguardarla quando vuoi.</li>
           <li><strong>Il narratore:</strong> può farlo chiunque: lo sceglie chi ha creato la stanza, prima di distribuire le carte. Conduce la partita e non riceve un ruolo. L’app gli suggerisce cosa dire e tiene il conto di chi è ancora in gioco. Vede le scelte fatte dai telefoni e può sempre segnarle o cambiarle lui.</li>
@@ -188,15 +211,15 @@
   <dialog id="dialog" class="dialog"></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script defer src="./villaggio.js?v=112"></script>
+  <script defer src="./villaggio.js?v=113"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
-  <script defer src="./firebase-config.js?v=112"></script>
-  <script defer src="./sounds.js?v=112"></script>
-  <script defer src="./movimento.js?v=112"></script>
-  <script defer src="./nomi.js?v=112"></script>
-  <script defer src="./app.js?v=112"></script>
+  <script defer src="./firebase-config.js?v=113"></script>
+  <script defer src="./sounds.js?v=113"></script>
+  <script defer src="./movimento.js?v=113"></script>
+  <script defer src="./nomi.js?v=113"></script>
+  <script defer src="./app.js?v=113"></script>
 </body>
 </html>

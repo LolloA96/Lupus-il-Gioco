@@ -123,7 +123,9 @@ function openDialog(title, text, choices, extra) {
   return new Promise(resolve => {
     let result = null;
     dialog.replaceChildren(
-      el("div", { class: "sheet-head" }, el("div", { class: "grabber" }), el("h2", {}, title)),
+      el("div", { class: "sheet-head" }, el("div", { class: "grabber" }),
+        // Il primo elemento attivo è il titolo, non il campo: la tastiera compare solo toccando dove si scrive
+        el("h2", extra ? { tabindex: "-1", autofocus: "" } : {}, title)),
       el("div", { class: "sheet-body" },
         text ? el("p", {}, text) : "",
         extra || "",
@@ -256,19 +258,44 @@ async function updateRoom(changes, { from, also = [] } = {}) {
   }
 }
 
-// Identità anonima del telefono: resta la stessa anche ricaricando la pagina
-const authReady = new Promise(resolve => { const stop = auth.onAuthStateChanged(user => { stop(); resolve(user); }); });
+// Chi gioca ha un'identità anonima, che resta la stessa anche chiudendo l'app.
+// L'account di chi crea le partite vale invece solo finché l'app resta aperta: ricaricare va bene, chiuderla no
+const ACCOUNT_KEY = "lupus-account";
+const accountOpen = on => { try { on ? sessionStorage.setItem(ACCOUNT_KEY, "1") : sessionStorage.removeItem(ACCOUNT_KEY); } catch { /* navigazione privata */ } };
+const accountWasOpen = () => { try { return !!sessionStorage.getItem(ACCOUNT_KEY); } catch { return false; } };
+const keepSignedIn = on => auth.setPersistence(on ? "local" : "session");
+let closedAccount = ""; // account rimasto collegato da una versione precedente
+const authReady = new Promise(resolve => { const stop = auth.onAuthStateChanged(user => { stop(); resolve(user); }); }).then(async user => {
+  if (!user || user.isAnonymous || accountWasOpen()) return user;
+  closedAccount = user.uid;
+  await auth.signOut();
+  return null;
+});
 async function identity() {
   await authReady;
-  return (auth.currentUser || (await auth.signInAnonymously()).user).uid;
+  if (!auth.currentUser) {
+    await keepSignedIn(true);
+    await auth.signInAnonymously();
+  }
+  return auth.currentUser.uid;
 }
-// Con l'account si creano le partite; chi gioca resta anonimo. L'accesso rimane attivo sul telefono
+// Con l'account si creano le partite
 let hasAccount = false;
-auth.onAuthStateChanged(user => {
+let waitingGame = null; // partita di chi l'ha creata: si riapre dopo l'accesso
+authReady.then(() => auth.onAuthStateChanged(user => {
   hasAccount = !!user && !user.isAnonymous;
   accountKnown = true;
+  if (hasAccount && waitingGame && !session) {
+    const game = waitingGame;
+    waitingGame = null;
+    if (game.playerId === user.uid) {
+      session = game;
+      showInvite(null);
+      listen();
+    } else save(SESSION_KEY, null);
+  }
   syncNav();
-});
+}));
 let accountKnown = false; // finché non si sa, la Home non mostra pulsanti che poi cambierebbero
 
 // ---------------------------------------------------------------- LETTURA STANZA
@@ -331,10 +358,12 @@ function syncNav() {
   $("navHomeLabel").textContent = session ? "Partita" : "Home";
   $("navHome").setAttribute("aria-label", session ? "Partita" : "Home");
   $("navNew").classList.toggle("hidden", !!session);
-  $("homeActions").classList.toggle("hidden", !!session || !!invitedTo || loggingIn || !accountKnown);
+  $("homeActions").classList.toggle("hidden", !!session || !!invitedTo || !!loggingIn || !accountKnown);
+  $("gameWaiting").classList.toggle("hidden", !waitingGame || hasAccount);
   $("homeGuest").classList.toggle("hidden", hasAccount);
   $("homeHost").classList.toggle("hidden", !hasAccount);
-  forms.formLogin.classList.toggle("hidden", !!session || !!invitedTo || !loggingIn);
+  forms.formLogin.classList.toggle("hidden", !!session || !!invitedTo || loggingIn !== "password");
+  $("faceLogin").classList.toggle("hidden", !!session || !!invitedTo || loggingIn !== "face");
   $("homeResume").classList.toggle("hidden", !session);
 }
 // Il telefono risponde al tocco solo con questo ascoltatore attivo (iOS)
@@ -344,11 +373,11 @@ $("navRules").addEventListener("click", () => showView("rules"));
 $("navNew").addEventListener("click", chooseVersion);
 $("btnOpenCreate").addEventListener("click", chooseVersion);
 $("btnOpenJoin").addEventListener("click", () => openForm("formJoin"));
-$("btnOpenLogin").addEventListener("click", () => showLogin(true));
+$("btnOpenLogin").addEventListener("click", startLogin);
 $("btnLoginBack").addEventListener("click", () => showLogin(false));
 $("btnForgot").addEventListener("click", forgotPassword);
 $("btnLogout").addEventListener("click", async () => {
-  if (await ask("Uscire dall’account?", "Per creare una partita dovrai accedere di nuovo.", "Esci", "danger")) auth.signOut();
+  if (await ask("Uscire dall’account?", "Per creare una partita dovrai accedere di nuovo.", "Esci", "danger")) { accountOpen(false); auth.signOut(); }
 });
 $("btnOpenRules").addEventListener("click", () => showView("rules"));
 
@@ -359,27 +388,142 @@ const forms = Object.fromEntries(["formCreate", "formJoin", "formJoinLink", "for
 const nameInputs = ["inputNameCreate", "inputNameJoin", "inputNameLink"].map($);
 
 // --- Account di chi crea le partite
-let loggingIn = false;
-function showLogin(on) {
-  loggingIn = on;
-  forms.formLogin.querySelector(".form-error").textContent = "";
+let loggingIn = ""; // "password": modulo; "face": pulsante di Face ID
+function showLogin(how) {
+  loggingIn = how || "";
+  document.querySelectorAll(".login .form-error").forEach(error => { error.textContent = ""; });
+  showPassword(false);
   $("inputPassword").value = "";
   showExpired(false);
   if (currentView !== "home") showView("home");
   syncNav();
 }
-async function logIn() {
+function showPassword(on) {
+  $("inputPassword").type = on ? "text" : "password";
+  $("btnEye").setAttribute("aria-pressed", on);
+  $("btnEye").setAttribute("aria-label", on ? "Nascondi la password" : "Mostra la password");
+}
+$("btnEye").addEventListener("pointerdown", e => e.preventDefault()); // la tastiera resta com'è
+$("btnEye").addEventListener("mousedown", e => e.preventDefault());
+$("btnEye").addEventListener("click", () => showPassword($("inputPassword").type === "password"));
+
+async function signIn(email, password) {
+  await authReady;
+  await keepSignedIn(false);
   try {
-    await auth.signInWithEmailAndPassword($("inputEmail").value.trim(), $("inputPassword").value);
+    await auth.signInWithEmailAndPassword(email, password);
+    accountOpen(true);
   } catch (err) {
+    await keepSignedIn(true); // chi era entrato come giocatore conserva la sua identità
     if (err.code === "auth/too-many-requests") throw friendly("Troppi tentativi. Aspetta qualche minuto e riprova.");
     // Non si dice quale dei due è sbagliato: non si deve capire quali email hanno un account
-    if (/invalid|wrong-password|user-not-found|user-disabled/.test(err.code) || /INVALID_LOGIN_CREDENTIALS/.test(err.message)) throw friendly("Email o password non corretti.");
+    if (/invalid|wrong-password|user-not-found|user-disabled/.test(err.code) || /INVALID_LOGIN_CREDENTIALS/.test(err.message)) throw Object.assign(friendly("Email o password non corretti."), { wrong: true });
     throw err;
   }
+}
+async function logIn() {
+  const email = $("inputEmail").value.trim(), password = $("inputPassword").value;
+  showPassword(false); // l'iPhone propone di salvare la password solo se il campo è nascosto
+  await signIn(email, password);
   document.activeElement?.blur();
   showLogin(false);
+  offerFace(email, password);
 }
+
+// --- Face ID. La chiave la dà il telefono solo dopo il riconoscimento (estensione PRF delle passkey):
+// email e password restano qui cifrate, e senza quella chiave non si leggono. Nulla passa dal database
+const FACE_KEY = "lupus-face";
+let faceName = /iPhone/.test(navigator.userAgent) ? "Face ID" : /Mac/.test(navigator.userAgent) ? "Touch ID" : "l’impronta";
+document.querySelectorAll(".face-name").forEach(name => { name.textContent = faceName; });
+let faceReady = false;
+(async () => {
+  try {
+    if (!window.isSecureContext || !await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()) return;
+    const can = await PublicKeyCredential.getClientCapabilities?.();
+    faceReady = can?.["extension:prf"] !== false;
+  } catch { /* telefono senza riconoscimento: resta la password */ }
+})();
+const toText = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const toBytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+const randomBytes = n => crypto.getRandomValues(new Uint8Array(n));
+async function faceCipher(secret) {
+  const base = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: new TextEncoder().encode("lupus-accesso") },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+// Mostra Face ID e restituisce il segreto legato a questa passkey
+async function askFace(id, salt) {
+  const found = await navigator.credentials.get({ publicKey: {
+    challenge: randomBytes(32), userVerification: "required", timeout: 60000,
+    allowCredentials: [{ type: "public-key", id, transports: ["internal"] }],
+    extensions: { prf: { eval: { first: salt } } }
+  } });
+  return found.getClientExtensionResults().prf?.results?.first;
+}
+async function offerFace(email, password) {
+  if (!faceReady || load(FACE_KEY)) return;
+  const yes = await openDialog(`Usare ${faceName} la prossima volta?`, "Email e password restano solo su questo telefono, cifrate. Per aprirle serve il tuo riconoscimento.", [
+    { label: `Usa ${faceName}`, value: true, style: "primary" }, { label: "Non ora", value: false, style: "ghost" }]);
+  if (!yes || !hasAccount) return;
+  try {
+    const salt = randomBytes(32);
+    const made = await navigator.credentials.create({ publicKey: {
+      challenge: randomBytes(32), rp: { name: "Lupus" }, timeout: 60000,
+      user: { id: new TextEncoder().encode(auth.currentUser.uid), name: email, displayName: email },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: "platform", residentKey: "preferred", userVerification: "required" },
+      extensions: { prf: { eval: { first: salt } } }
+    } });
+    // Alcuni telefoni danno il segreto già ora, altri solo al primo riconoscimento
+    const secret = made.getClientExtensionResults().prf?.results?.first || await askFace(made.rawId, salt);
+    if (!secret) return toast(`Questo telefono non permette di usare ${faceName} qui. Resta la password.`);
+    const iv = randomBytes(12);
+    const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await faceCipher(secret), new TextEncoder().encode(JSON.stringify([email, password])));
+    save(FACE_KEY, { id: toText(made.rawId), salt: toText(salt), iv: toText(iv), data: toText(data) });
+    toast(`Fatto: la prossima volta entri con ${faceName}.`);
+  } catch (err) {
+    console.error("Face ID:", err.name);
+    toast(`${faceName} non attivato. Puoi riprovare al prossimo accesso.`);
+  }
+}
+let facing = false;
+async function logInWithFace() {
+  const saved = load(FACE_KEY), error = $("faceLogin").querySelector(".form-error");
+  if (!saved || facing) return;
+  facing = true;
+  error.textContent = "";
+  try {
+    const secret = await askFace(toBytes(saved.id), toBytes(saved.salt));
+    $("btnFace").disabled = true;
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: toBytes(saved.iv) }, await faceCipher(secret), toBytes(saved.data));
+    await signIn(...JSON.parse(new TextDecoder().decode(plain)));
+    showLogin(false);
+  } catch (err) {
+    if (err.wrong) { // la password è stata cambiata: quella salvata non serve più
+      save(FACE_KEY, null);
+      showLogin("password");
+      forms.formLogin.querySelector(".form-error").textContent = "La password è cambiata: scrivi quella nuova.";
+    } else error.textContent = err.friendly || (err.code ? "Connessione non riuscita. Riprova." : `${faceName} non riuscito. Riprova o usa la password.`);
+    if (!err.friendly) console.error("Face ID:", err.name);
+  } finally {
+    facing = false;
+    $("btnFace").disabled = false;
+  }
+}
+// Con Face ID salvato basta un tocco: il riconoscimento parte subito
+function startLogin() {
+  const face = faceReady && !!load(FACE_KEY);
+  showLogin(face ? "face" : "password");
+  if (face) logInWithFace();
+}
+$("btnFace").addEventListener("click", logInWithFace);
+$("btnFacePassword").addEventListener("click", () => showLogin("password"));
+$("btnFaceBack").addEventListener("click", () => showLogin(false));
+$("btnFaceForget").addEventListener("click", async () => {
+  if (!await ask(`Togliere ${faceName}?`, "Per accedere dovrai scrivere di nuovo email e password.", "Togli", "danger")) return;
+  save(FACE_KEY, null);
+  showLogin("password");
+});
 async function forgotPassword() {
   const error = forms.formLogin.querySelector(".form-error"), email = $("inputEmail").value.trim();
   error.textContent = "";
@@ -405,7 +549,7 @@ function openForm(id) {
 // Prima della stanza si sceglie come giocare
 let withSurprises = false;
 function chooseVersion() {
-  if (!hasAccount) return showLogin(true);
+  if (!hasAccount) return startLogin();
   const option = (surprises, art, label, text) => el("button", {
     type: "button", class: "version", onclick: () => { withSurprises = surprises; openForm("formCreate"); }
   }, el("img", { src: smallImg(art), alt: "", width: 540, height: 540 }), el("span", {}, el("strong", {}, label), el("small", {}, text)));
@@ -560,7 +704,8 @@ function rememberName(name) {
 }
 
 function enterRoom(roomId, playerId, playerName) {
-  session = { roomId, playerId };
+  session = { roomId, playerId, ...(hasAccount && { account: true }) };
+  waitingGame = null;
   save(SESSION_KEY, session);
   save(NAME_KEY, playerName);
   rememberName(playerName);
@@ -2542,10 +2687,14 @@ document.addEventListener("click", e => {
 document.querySelectorAll(".motion-note").forEach(note => note.classList.toggle("hidden", !Tilt.asksPermission));
 rememberName(load(NAME_KEY));
 // Con la tastiera aperta il foglio sale, così il campo resta visibile
-window.visualViewport?.addEventListener("resize", () => {
-  const keyboard = Math.max(0, innerHeight - visualViewport.height);
-  document.documentElement.style.setProperty("--keyboard", `${keyboard}px`);
-});
+// L'iPhone sposta anche la pagina: si misura la parte che si vede davvero, così il foglio non esce mai in alto
+["resize", "scroll"].forEach(type => window.visualViewport?.addEventListener(type, () => {
+  const { height, offsetTop, scale } = visualViewport, root = document.documentElement.style;
+  if (scale > 1.01) return; // pagina ingrandita con le dita, non tastiera
+  const keyboard = Math.max(0, innerHeight - height - offsetTop);
+  root.setProperty("--keyboard", `${keyboard}px`);
+  root.setProperty("--visible", `${height}px`);
+}));
 const invited = slug(new URLSearchParams(location.search).get("stanza") || "");
 const invitedCode = /^#[A-Za-z0-9]{6}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : "";
 const resuming = session?.roomId && session?.playerId && (!invited || invited === session.roomId) ? session : null;
@@ -2564,6 +2713,11 @@ else {
     if (user?.uid === resuming.playerId) return listen();
     session = null;
     heldInvite = null;
+    // Chi ha creato la partita la ritrova appena accede di nuovo
+    if (resuming.account || resuming.playerId === closedAccount) {
+      waitingGame = { ...resuming, account: true };
+      return syncNav();
+    }
     save(SESSION_KEY, null);
     welcome();
   });
