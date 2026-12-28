@@ -52,7 +52,7 @@ test("stanze separate: né elenco, né lettura, né scrittura da un'altra stanza
   await assertFails(pick("z", "lupo", "x"));
 });
 
-test("imprevisti: la versione si sceglie alla creazione, il numero alla distribuzione", async () => {
+test("presagi: la versione si sceglie alla creazione, il numero alla distribuzione", async () => {
   const create = (uid, id, extra) => {
     const db = as(uid), b = writeBatch(db);
     b.set(doc(db, `limits/${uid}`), { at: serverTimestamp() });
@@ -65,7 +65,7 @@ test("imprevisti: la versione si sceglie alla creazione, il numero alla distribu
   await assertFails(create("b", "classica", { narratorId: "" }));
   const deal = extra => updateDoc(doc(as("h"), R), { phase: "ready", round: 100, inGame: ids, ready: {}, seen: {}, ...extra });
   await seed(db => setDoc(doc(db, R), base({ surprises: 0 })));
-  for (const surprises of [0, 4, 1.5, "2", deleteField()]) await assertFails(deal({ surprises }));
+  for (const surprises of [0, 7, 1.5, "2", deleteField()]) await assertFails(deal({ surprises }));
   await assertFails(deal({}));
   await assertFails(updateDoc(doc(as("x"), R), { surprises: 2 }));
   await assertFails(updateDoc(doc(as("h"), R), { surprises: 2 }));
@@ -73,7 +73,7 @@ test("imprevisti: la versione si sceglie alla creazione, il numero alla distribu
   await assertSucceeds(updateDoc(doc(as("h"), R), { surprises: deleteField() }));
   await assertFails(updateDoc(doc(as("h"), R), { surprises: 0 }));
   await seed(db => setDoc(doc(db, R), base({ surprises: 0 })));
-  await assertSucceeds(deal({ surprises: 3 }));
+  await assertSucceeds(deal({ surprises: 6 }));
   await seed(db => setDoc(doc(db, R), base())); // nella classica non si aggiungono
   await assertFails(deal({ surprises: 1 }));
   await assertSucceeds(deal({}));
@@ -91,7 +91,7 @@ test("Luna di sangue: la seconda vittima si può indicare solo quella notte", as
   await assertSucceeds(pick("l1", "lupo", "x"));
 });
 
-test("Il morso: lo usa solo il branco quando ha la carta, e solo un contadino diventa lupo", async () => {
+test("Il morso: lo usa solo il branco quando ha la carta, e chi è morso perde il ruolo", async () => {
   const bite = uid => updateDoc(doc(as(uid), `${R}/calls/lupo`), { [`picks.${uid}`]: { ids: ["x"], saved: [], bite: true } });
   await playing("lupo", { room: { surprises: 1 } });
   await assertFails(bite("l1"));
@@ -100,9 +100,12 @@ test("Il morso: lo usa solo il branco quando ha la carta, e solo un contadino di
   await assertFails(getDoc(doc(as("x"), `${R}/roles/l1`)));
   await assertFails(getDoc(doc(as("x"), `${R}/calls/lupo`)));
   await assertFails(updateDoc(doc(as("x"), `${R}/roles/x`), { role: "lupo", since: 2, bitten: 1 }));
-  await assertFails(updateDoc(doc(as("h"), `${R}/roles/v`), { role: "lupo", since: 2, bitten: 1 }));
-  await assertSucceeds(updateDoc(doc(as("h"), `${R}/roles/x`), { role: "lupo", since: 2, bitten: 1 }));
-  await assertSucceeds(updateDoc(doc(as("h"), `${R}/roles/x`), { role: "contadino", since: 1, bitten: deleteField() }));
+  await assertFails(updateDoc(doc(as("h"), `${R}/roles/v`), { role: "strega", since: 2 }));
+  for (const [id, role] of [["v", "veggente"], ["c", "comandante"], ["x", "contadino"]]) {
+    await assertSucceeds(updateDoc(doc(as("h"), `${R}/roles/${id}`), { role: "lupo", since: 2, bitten: { role, since: 1 } }));
+    await assertFails(updateDoc(doc(as("h"), `${R}/roles/${id}`), { role: "strega", since: 1, bitten: deleteField() }));
+    await assertSucceeds(updateDoc(doc(as("h"), `${R}/roles/${id}`), { role, since: 1, bitten: deleteField() }));
+  }
   await playing("lupo"); // nella classica il Morso non esiste
   await assertFails(updateDoc(doc(as("h"), `${R}/roles/x`), { role: "lupo", since: 2, bitten: 1 }));
 });
@@ -171,6 +174,30 @@ test("inviti: servono codice giusto, stanza aperta e non scaduta; il codice nuov
   await assertFails(key("w", "GGGGGG"));
   await seed(db => updateDoc(doc(db, R), { createdAt: now(), phase: "play" }));
   await assertFails(key("w", "GGGGGG"));
+});
+
+test("codici: portano alla stanza, li registra solo chi l'ha creata, non si elencano e non si rubano", async () => {
+  await seed(async db => { await setDoc(doc(db, R), base()); await setDoc(doc(db, "rooms/altra"), base({ hostId: "z", narratorId: "z", invite: "ZZZZZZ", people: { z: person("z") } })); });
+  const put = (uid, code, room, extra = {}) => setDoc(doc(as(uid), `codes/${code}`), { room, expiresAt: now(), ...extra });
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "codes/ABCDEF")));
+  await assertSucceeds(getDoc(doc(as("n"), "codes/ABCDEF"))); // non esiste ancora: risposta vuota
+  await assertFails(getDocs(collection(as("n"), "codes")));
+  await assertFails(put("n", "ABCDEF", "villa"));
+  await assertFails(put("h", "BBBBBB", "villa")); // non è il codice della sua stanza
+  await assertFails(put("h", "ABCDEF", "altra"));
+  await assertFails(put("h", "ABCDEF", "villa", { extra: 1 }));
+  await assertSucceeds(put("h", "ABCDEF", "villa"));
+  await assertFails(deleteDoc(doc(as("z"), "codes/ABCDEF")));
+  // Un'altra stanza non può prendersi un codice in uso
+  const steal = () => { const db = as("z"), b = writeBatch(db); b.update(doc(db, "rooms/altra"), { invite: "ABCDEF" }); b.set(doc(db, "codes/ABCDEF"), { room: "altra", expiresAt: now() }); return b.commit(); };
+  await assertFails(steal());
+  // Codice nuovo: il vecchio sparisce nello stesso istante
+  const db = as("h"), b = writeBatch(db);
+  b.update(doc(db, R), { invite: "GGGGGG" }); b.delete(doc(db, "codes/ABCDEF")); b.set(doc(db, "codes/GGGGGG"), { room: "villa", expiresAt: now() });
+  await assertSucceeds(b.commit());
+  await assertSucceeds(steal()); // ora è libero
+  const close = writeBatch(db); close.delete(doc(db, "codes/GGGGGG")); close.delete(doc(db, R));
+  await assertSucceeds(close.commit());
 });
 
 test("chi viene tolto cambia il codice a tutti e non rientra", async () => {

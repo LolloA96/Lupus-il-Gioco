@@ -6,6 +6,7 @@ rules_version = '2';
 // rooms/{stanza}/keys/{uid}      prova di avere il codice d'invito, serve per entrare
 // rooms/{stanza}/roles/{uid}     carta segreta: la legge solo il proprietario e il narratore; tutti a partita finita
 // rooms/{stanza}/calls/{ruolo}   scelte fatte dai telefoni: le legge il narratore e, di notte, chi ha quel ruolo
+// codes/{codice}                 a quale stanza porta un codice: si legge solo conoscendolo, non si elencano mai
 // limits/{uid}                   ultima stanza creata, per rallentare chi ne crea a raffica
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -41,6 +42,26 @@ service cloud.firestore {
         && resource.data.at < request.time - duration.value(10, 's');
     }
 
+    // Per entrare bastano codice e nome. Il codice lo registra chi ha creato la stanza, insieme all'invito,
+    // e non può prendere quello di un'altra stanza ancora aperta
+    match /codes/{code} {
+      function roomOf(id) { return get(roomPath(id)).data; }
+      function free() {
+        return resource == null || resource.data.room == request.resource.data.room || !exists(roomPath(resource.data.room))
+          || roomOf(resource.data.room).invite != code || expired(roomOf(resource.data.room));
+      }
+      function registers() {
+        let next = getAfter(roomPath(request.resource.data.room)).data;
+        return next.hostId == me() && next.invite == code;
+      }
+      allow get: if signedIn();
+      allow create, update: if signedIn() && goodCode(code)
+        && request.resource.data.keys().hasOnly(['room', 'expiresAt']) && request.resource.data.expiresAt is timestamp
+        && request.resource.data.room is string && request.resource.data.room.matches('[a-z0-9-]{1,40}')
+        && registers() && free();
+      allow delete: if signedIn() && (resource == null || roomOf(resource.data.room).hostId == me());
+    }
+
     match /rooms/{roomId} {
       function old() { return resource.data; }
       function new() { return request.resource.data; }
@@ -60,7 +81,7 @@ service cloud.firestore {
           && new().createdAt == request.time && new().expiresAt is timestamp
           && goodName(new().roomName, 24) && new().phase == 'lobby' && goodCode(new().invite)
           && new().hostId == me() && new().get('surprises', 0) == 0
-          && new().narratorId == ('surprises' in new() ? '' : null) // con gli imprevisti serve un narratore
+          && new().narratorId == ('surprises' in new() ? '' : null) // con i presagi serve un narratore
           && new().people.keys().hasOnly([me()]) && goodPerson(new().people[me()])
           && getAfter(/databases/$(database)/documents/limits/$(me())).data.at == request.time;
       }
@@ -124,7 +145,7 @@ service cloud.firestore {
         return leads(old()) && old().phase == 'lobby'
           && changed().hasOnly(['phase', 'round', 'inGame', 'deal', 'moment', 'turn', 'result', 'ready', 'seen', 'surprises'])
           && ('surprises' in new()) == ('surprises' in old())
-          && new().get('surprises', 1) is int && new().get('surprises', 1) >= 1 && new().get('surprises', 1) <= 3
+          && new().get('surprises', 1) is int && new().get('surprises', 1) >= 1 && new().get('surprises', 1) <= 6
           && new().ready.size() == 0 && new().seen.size() == 0
           && new().phase == (old().narratorId == null ? 'reveal' : 'ready')
           && new().round is int && new().round > old().get('round', 0)
@@ -201,7 +222,7 @@ service cloud.firestore {
           return room().narratorId == me() && room().phase == 'play' && resource.data.round == room().round
             && card().diff(resource.data).affectedKeys().hasOnly(['role', 'since', 'face', 'pack', 'saved', 'answer', 'omen', 'bitten'])
             && goodRole(card().role) && (card().role == resource.data.role || card().dealt == 'mitomane'
-              || (card().dealt == 'contadino' && card().role in ['contadino', 'lupo'] && 'surprises' in room())); // il Morso
+              || ('surprises' in room() && card().role in ['lupo', resource.data.get('bitten', {'role': ''}).role])); // il Morso, o il ruolo di prima se si torna indietro
         }
         allow create: if signedIn() && dealt();
         allow update: if signedIn() && (updated() || dealt());

@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <!-- Il carattere dei titoli arriva in parallelo, senza bloccare la prima schermata -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="style.css?v=87" />
+  <link rel="stylesheet" href="style.css?v=110" />
 </head>
 <body class="at-home" data-scene="home">
   <!-- VILLAGGIO: sfondo di tutta la partita, animato da villaggio.js -->
@@ -74,8 +74,6 @@
           <p class="motion-note hidden">L’iPhone ti chiederà l’accesso al movimento: serve solo a far muovere la carta.</p>
         </form>
         <form id="formJoin" class="sheet-form">
-          <label for="inputRoomId">Nome della stanza</label>
-          <input type="text" id="inputRoomId" maxlength="24" autocomplete="off" autocapitalize="none" enterkeyhint="next" required />
           <label for="inputCodeJoin">Codice</label>
           <input type="text" id="inputCodeJoin" class="code" maxlength="6" minlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="next" required />
           <label for="inputNameJoin">Il tuo nome</label>
@@ -100,7 +98,7 @@
         <ul>
           <li><strong>Notte:</strong> tutti chiudono gli occhi. Il narratore chiama un ruolo alla volta: chi ce l’ha apre gli occhi, indica in silenzio e li richiude. Chi vuole può scegliere dal suo telefono, che si accende solo quando tocca al suo ruolo.</li>
           <li><strong>I lupi:</strong> dal telefono la vittima vale solo se la maggioranza dei lupi sceglie la stessa persona. Se non sono d’accordo, quella notte nessuno viene divorato.</li>
-          <li><strong>Il voto:</strong> di giorno si può votare dal telefono: accanto a ogni nome compaiono i voti presi. Quando hanno votato tutti la votazione si chiude ed esce chi ne ha di più. In parità si vota una seconda volta, solo tra chi ha pareggiato. Se è di nuovo parità, non esce nessuno.</li>
+          <li><strong>Il voto:</strong> di giorno si può votare dal telefono: accanto a ogni nome compaiono i voti presi. Quando hanno votato tutti la votazione si chiude ed esce chi ne ha di più. In parità si vota di nuovo, tutti, scegliendo tra chi ha pareggiato, finché una persona esce.</li>
           <li><strong>Chi si sveglia:</strong> la prima notte lupi, comandante, veggente e Mitomane. Dalla seconda lupi, comandante, veggente e strega. Il narratore chiama anche i ruoli eliminati, così nessuno capisce chi manca.</li>
           <li><strong>Giorno:</strong> il villaggio si risveglia, scopre chi è stato eliminato e discute. Alla fine si vota chi mandare via.</li>
           <li><strong>Fine:</strong> i lupi vincono se restano tanti quanto gli altri giocatori; il villaggio vince se tutti i lupi sono eliminati.</li>
@@ -124,14 +122,18 @@
 
       <div class="panel rules-container">
         <h2>Versione Presagi</h2>
-        <p>Prima di creare la stanza si sceglie tra versione classica e versione Presagi. Nella seconda, alcuni imprevisti cambiano le regole per un solo turno. Fino alla distribuzione delle carte si può tornare alla classica, senza rifare la stanza.</p>
+        <p>Prima di creare la stanza si sceglie tra versione classica e versione Presagi. Nella seconda, alcuni presagi possono cambiare le regole per un solo turno. Fino alla distribuzione delle carte si può tornare alla classica, senza rifare la stanza.</p>
         <ul>
-          <li><strong>Quanti:</strong> da uno a tre, si decide insieme ai personaggi. Le carte possibili sono sei: quali escono e in che ordine lo decide il caso.</li>
-          <li><strong>Quando:</strong> dal secondo turno, al massimo uno per turno. Escono solo carte che in quel momento si possono applicare. Se la partita finisce prima, può non uscire.</li>
-          <li><strong>Il narratore:</strong> qui serve sempre. L’app gli dice quando leggere la carta, cosa segnare e cosa annunciare, anche se nessuno usa il telefono.</li>
+          <li><strong>Quanti:</strong> insieme ai personaggi si sceglie il numero massimo, da uno a sei. Possono uscirne meno, o anche nessuno. Quali escono e in che ordine lo decide il caso.</li>
+          <li><strong>Quando:</strong> all’improvviso. Dal secondo turno, ogni volta decide il caso se ne esce uno, al massimo uno per turno. Escono solo carte che in quel momento si possono applicare.</li>
+          <li><strong>In che momento:</strong> Luna di sangue e Morso quando si svegliano i lupi, la Doppia Visione quando si sveglia la veggente. Vendetta, Campana e Tracce tra il voto e la notte.</li>
+          <li><strong>Chi li vede:</strong> quelli della notte solo i lupi o la veggente, oltre al narratore. Quelli dopo il voto tutto il villaggio.</li>
+          <li><strong>Senza telefono:</strong> il narratore tocca la carta e la mostra a tutto schermo ai lupi o alla veggente.</li>
+          <li><strong>La regola:</strong> quando esce un presagio si vede solo il nome. Tocca la carta per leggere sul retro cosa fa, toccala ancora per rigirarla.</li>
+          <li><strong>Il narratore:</strong> qui serve sempre. L’app gli dice quale carta è uscita, cosa segnare e cosa annunciare, anche se nessuno usa il telefono.</li>
           <li><strong>A ogni alba:</strong> dal secondo turno tutti riguardano in segreto la propria carta. Così chi è stato morso lo scopre senza farsi notare.</li>
         </ul>
-        <p>Tocca un imprevisto per scoprire cosa fa.</p>
+        <p>Tocca un presagio per scoprire cosa fa.</p>
         <div id="rulesSurprises" class="rule-cards"></div>
       </div>
       </section>
@@ -163,15 +165,15 @@
   <dialog id="dialog" class="dialog"></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script defer src="./villaggio.js?v=87"></script>
+  <script defer src="./villaggio.js?v=110"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
-  <script defer src="./firebase-config.js?v=87"></script>
-  <script defer src="./sounds.js?v=87"></script>
-  <script defer src="./movimento.js?v=87"></script>
-  <script defer src="./nomi.js?v=87"></script>
-  <script defer src="./app.js?v=87"></script>
+  <script defer src="./firebase-config.js?v=110"></script>
+  <script defer src="./sounds.js?v=110"></script>
+  <script defer src="./movimento.js?v=110"></script>
+  <script defer src="./nomi.js?v=110"></script>
+  <script defer src="./app.js?v=110"></script>
 </body>
 </html>
