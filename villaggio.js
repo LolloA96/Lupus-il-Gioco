@@ -234,6 +234,16 @@ const Village = (() => {
   }
   const actors = [...CAST.map(walker), witch()];
 
+  // Icona creata prima dello schermo intero (o iOS che lo ignora): sopra la pagina resta la fascia dell'ora
+  const strip = !!navigator.standalone && (() => {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;height:env(safe-area-inset-top);visibility:hidden";
+    document.body.append(probe);
+    const none = !probe.offsetHeight;
+    probe.remove();
+    return none && innerHeight > innerWidth;
+  })();
+  document.documentElement.classList.toggle("strip", strip);
   let phase = 0.25;
   let frame = null;
   let trip = null;  // spostamento del cielo in corso
@@ -269,6 +279,7 @@ const Village = (() => {
     else place(moon, phase * 2 - 1);
 
     dark = darkness;
+    if (strip) document.documentElement.style.setProperty("--dark", darkness.toFixed(2));
     // La luce viola si accende con un bagliore a notte fatta, poi resta fissa
     lamp.classList.toggle("lit", awake && darkness > 0.9);
     drawActors(false);

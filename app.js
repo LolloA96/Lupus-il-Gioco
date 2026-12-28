@@ -338,7 +338,7 @@ function setScene(name) {
   scene = name;
   applyScene();
 }
-// Nella home scorre la pagina, altrove solo la parte sopra la barra
+// La pagina è ferma: scorre solo la parte sopra la barra
 function toTop(behavior = "instant") {
   window.scrollTo(0, 0);
   $("page").scrollTo({ top: 0, behavior });
@@ -2694,6 +2694,7 @@ rememberName(load(NAME_KEY));
   const keyboard = Math.max(0, innerHeight - height - offsetTop);
   root.setProperty("--keyboard", `${keyboard}px`);
   root.setProperty("--visible", `${height}px`);
+  if (!keyboard) window.scrollTo(0, 0); // chiusa la tastiera la pagina torna al suo posto
 }));
 const invited = slug(new URLSearchParams(location.search).get("stanza") || "");
 const invitedCode = /^#[A-Za-z0-9]{6}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : "";
