@@ -315,6 +315,7 @@ authReady.then(() => auth.onAuthStateChanged(user => {
       listen();
     } else save(SESSION_KEY, null);
   }
+  if (hasAccount) cleaning = deleteExpiredRooms().catch(err => console.error("Pulizia stanze:", err.code || err.message));
   syncNav();
 }));
 let accountKnown = false; // finché non si sa, la Home non mostra pulsanti che poi cambierebbero
@@ -643,6 +644,7 @@ async function createRoom(roomName, playerName, surprises = false) {
   if (Date.now() - lastCreated < 11000) throw friendly("Hai appena creato una stanza. Aspetta qualche secondo.");
   if (!hasAccount) throw friendly("Per creare una partita devi accedere.");
   const playerId = await identity();
+  await cleaning; // la pulizia non deve incrociare una stanza nuova con lo stesso nome
   const batch = db.batch();
   const invite = newCode();
   batch.set(codeRef(invite), codeEntry(roomId, Date.now()));
@@ -888,13 +890,25 @@ const removal = playerId => ({
 });
 
 // Con la stanza si cancellano anche carte, scelte e biglietti: nel database non resta nulla
-async function deleteRoom() {
-  const ref = roomRef(), batch = db.batch();
-  new Set([...Object.keys(room.people), ...(room.inGame || [])]).forEach(id => ["keys", "roles"].forEach(name => batch.delete(ref.collection(name).doc(id))));
-  batch.delete(codeRef(room.invite));
+async function deleteRoom(ref = roomRef(), data = room) {
+  // I biglietti ricordano anche chi è entrato e poi uscito: la sua carta va cancellata come le altre
+  const entered = await ref.collection("keys").get().then(all => all.docs.map(d => d.id), () => []);
+  const batch = db.batch();
+  new Set([...entered, ...Object.keys(data.people), ...(data.inGame || [])]).forEach(id => ["keys", "roles"].forEach(name => batch.delete(ref.collection(name).doc(id))));
+  batch.delete(codeRef(data.invite));
   [...ROLES.map(r => r.id), "voto", "vendetta"].forEach(id => batch.delete(ref.collection("calls").doc(id)));
   batch.delete(ref);
   await batch.commit();
+}
+// Le stanze dimenticate aperte: a ogni accesso si cancellano quelle di chi accede, scadute da sole dopo 24 ore
+let cleaning = Promise.resolve();
+async function deleteExpiredRooms() {
+  const mine = await db.collection("rooms").where("hostId", "==", auth.currentUser.uid).get();
+  for (const doc of mine.docs) {
+    const data = doc.data();
+    if (doc.id === session?.roomId || !(data.expiresAt?.toMillis?.() < Date.now())) continue;
+    await deleteRoom(doc.ref, data).catch(err => console.error("Pulizia stanza:", err.code || err.message));
+  }
 }
 // Chi viene tolto dall'host non può rientrare con lo stesso QR code: il codice cambia
 const kick = id => updateRoom({ ...removal(id), invite: newCode() });

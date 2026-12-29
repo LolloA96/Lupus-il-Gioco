@@ -411,6 +411,24 @@ test("uscita e chiusura: ognuno esce da sé, chiude solo l'host", async () => {
   await assertSucceeds(b.commit());
 });
 
+test("pulizia: chi crea le partite elenca solo le proprie stanze e i loro biglietti", async () => {
+  await seed(async db => {
+    await setDoc(doc(db, R), base({ expiresAt: ago(1) }));
+    await setDoc(doc(db, "rooms/altra"), base({ hostId: "z" }));
+    await setDoc(doc(db, `${R}/keys/uscito`), { code: "ABCDEF", expiresAt: ago(1) });
+  });
+  const rooms = (db, host) => getDocs(query(collection(db, "rooms"), where("hostId", "==", host)));
+  await assertSucceeds(rooms(as("h"), "h"));
+  await assertFails(rooms(as("h"), "z"));
+  await assertFails(getDocs(collection(as("h"), "rooms")));
+  await assertFails(rooms(anonymous("h"), "h"));
+  await assertFails(rooms(as("c1"), "c1")); // account non autorizzato
+  await assertSucceeds(getDocs(collection(as("h"), `${R}/keys`)));
+  await assertFails(getDocs(collection(as("l1"), `${R}/keys`))); // chi gioca non vede i biglietti
+  await assertFails(getDocs(collection(as("z"), `${R}/keys`)));
+  await assertFails(getDocs(collection(as("o"), `${R}/roles`)));
+});
+
 test("rivincita: riparte la partita, ma l'invito non si allunga", async () => {
   await seed(db => setDoc(doc(db, R), base({ phase: "end", round: 100, inGame: ids, result: { winner: "lupi", dead: [] } })));
   const again = extra => updateDoc(doc(as("h"), R), { phase: "lobby", expiresAt: now(), inGame: deleteField(), result: deleteField(), ...extra });

@@ -76,8 +76,10 @@ service cloud.firestore {
         return open(old()) && get(/databases/$(database)/documents/rooms/$(roomId)/keys/$(me())).data.code == old().invite;
       }
 
-      // Si legge solo la stanza di cui si conosce il codice; l'elenco delle stanze non si ottiene mai
+      // Si legge solo la stanza di cui si conosce il codice. L'elenco lo ottiene solo chi crea le partite, e solo delle proprie:
+      // serve a cancellare quelle scadute
       allow get: if signedIn() && (resource == null || me() in old().people || hasKey());
+      allow list: if mayCreate() && old().hostId == me();
 
       function newRoom() {
         return mayCreate() && roomId.matches('[a-z0-9-]{1,40}')
@@ -201,6 +203,7 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['code', 'expiresAt'])
           && open(get(roomPath(roomId)).data)
           && request.resource.data.code == get(roomPath(roomId)).data.invite;
+        allow list: if signedIn() && get(roomPath(roomId)).data.hostId == me(); // per cancellare tutto con la stanza
         allow delete: if signedIn() && (uid == me() || get(roomPath(roomId)).data.hostId == me());
       }
 
