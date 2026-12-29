@@ -213,6 +213,27 @@ function openDialog(title, text, choices, extra) {
   dialog.addEventListener("touchend", lift);
   dialog.addEventListener("touchcancel", lift);
 })();
+// La privacy ha un foglio suo: si apre anche sopra il modulo del nome, senza perdere ciò che si è scritto
+(function privacySheet() {
+  const sheet = $("privacy");
+  const hide = () => {
+    if (!sheet.open || sheet.classList.contains("closing")) return;
+    sheet.classList.add("closing");
+    setTimeout(() => sheet.close(), 240);
+  };
+  sheet.onclose = () => sheet.classList.remove("closing");
+  sheet.querySelector(".sheet-close").onclick = hide;
+  sheet.addEventListener("click", e => {
+    const box = sheet.getBoundingClientRect();
+    if (e.target === sheet && (e.clientY < box.top || e.clientY > box.bottom || e.clientX < box.left || e.clientX > box.right)) hide();
+  });
+  document.querySelectorAll(".privacy-link").forEach(b => {
+    b.onclick = () => {
+      sheet.showModal();
+      sheet.querySelector(".sheet-body").scrollTop = 0;
+    };
+  });
+})();
 // `style` "danger" quando si perde qualcosa o non si torna indietro
 const ask = (title, text, label, style = "primary") => openDialog(title, text, [
   { label, value: true, style },

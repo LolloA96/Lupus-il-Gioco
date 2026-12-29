@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <!-- Il carattere dei titoli arriva in parallelo, senza bloccare la prima schermata -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="style.css?v=114" />
+  <link rel="stylesheet" href="style.css?v=118" />
 </head>
 <body class="at-home" data-scene="home">
   <!-- VILLAGGIO: sfondo di tutta la partita, animato da villaggio.js -->
@@ -55,6 +55,7 @@
         <div id="homeGuest">
           <button type="button" id="btnOpenJoin" class="btn primary">Entra in una stanza</button>
           <button type="button" id="btnOpenLogin" class="btn glass">Accedi per creare una partita</button>
+          <button type="button" class="privacy-link">Privacy</button>
         </div>
         <div id="homeHost" class="hidden">
           <button type="button" id="btnOpenCreate" class="btn primary">Crea una partita</button>
@@ -105,6 +106,7 @@
         <button class="btn primary">Entra nella stanza</button>
         <p class="motion-note hidden">L’iPhone ti chiederà l’accesso al movimento: serve solo a far muovere la carta.</p>
         <button type="button" id="btnLinkBack" class="btn ghost">Non ora</button>
+        <button type="button" class="privacy-link">Privacy</button>
       </form>
 
       <!-- Questi moduli si aprono in un foglio dal basso -->
@@ -127,6 +129,7 @@
           <p class="form-error" role="alert"></p>
           <button class="btn primary">Entra nella stanza</button>
           <p class="motion-note hidden">L’iPhone ti chiederà l’accesso al movimento: serve solo a far muovere la carta.</p>
+          <button type="button" class="privacy-link">Privacy</button>
         </form>
       </div>
     </section>
@@ -210,17 +213,81 @@
 
   <dialog id="roleZoom" class="zoom" aria-label="Spiegazione del ruolo"></dialog>
   <dialog id="dialog" class="dialog"></dialog>
+  <!-- PRIVACY: foglio a sé, si apre anche sopra il modulo del nome. Se cambia l'uso dei dati, aggiornare testo e data in fondo -->
+  <dialog id="privacy" class="dialog privacy" aria-labelledby="privacyTitle">
+    <div class="privacy-head"><img src="img/logo-lupus.svg" alt="Lupus, il gioco" width="355" height="183" /></div>
+    <div class="sheet-body">
+      <h2 id="privacyTitle" tabindex="-1" autofocus>Privacy</h2>
+      <p>Lupus è un gioco gratuito da fare dal vivo, con il telefono come aiuto. Usa solo i dati che servono a giocare: niente pubblicità, niente statistiche, niente vendita dei dati.</p>
+
+      <h3>Chi gestisce i dati</h3>
+      <p>Il titolare del trattamento, cioè chi è responsabile dei tuoi dati, è <strong>Lorenzo Anfora</strong>, un privato. Per qualsiasi domanda o richiesta scrivi a <a href="mailto:lorenzo.anfora10@gmail.com">lorenzo.anfora10@gmail.com</a>.</p>
+
+      <h3>Quali dati usiamo</h3>
+      <ul>
+        <li><strong>Se giochi:</strong> il nome che scrivi, la stanza in cui entri, il tuo ruolo, le tue scelte e i tuoi voti, e un codice anonimo che permette al gioco di riconoscere il tuo telefono. Non serve il nome vero: puoi usare un soprannome.</li>
+        <li><strong>Se crei le partite:</strong> anche l’email e la password del tuo account. La password è custodita da Google in forma protetta e noi non possiamo leggerla.</li>
+        <li><strong>Dati tecnici:</strong> quando apri il gioco, i servizi che lo fanno funzionare ricevono l’indirizzo IP (l’indirizzo di rete del tuo telefono), il tipo di browser e l’ora del collegamento.</li>
+      </ul>
+      <p>Chi gioca con te vede il tuo nome e, quando la partita lo prevede, il tuo ruolo. Il narratore vede anche ruoli, scelte e voti.</p>
+
+      <h3>Cosa resta sul tuo telefono</h3>
+      <p>Il gioco salva nel browser il tuo nome, la partita in corso, il tuo voto e le informazioni per restare collegato. Servono solo a farti rientrare e a far funzionare il gioco. Non usiamo cookie pubblicitari o di tracciamento, per questo non trovi un avviso sui cookie.</p>
+      <p>Se crei le partite e scegli <strong>Face ID</strong>, email e password restano cifrate sul tuo telefono. I dati del tuo volto non arrivano mai a noi: li gestisce solo il telefono. Puoi annullare questa scelta con «Togli Face ID».</p>
+      <p>Il <strong>movimento del telefono</strong> serve solo a far inclinare la carta: non viene salvato né inviato.</p>
+
+      <h3>Perché li usiamo</h3>
+      <ul>
+        <li><strong>Per farti giocare</strong> e per gestire l’account di chi crea le partite. La base legale è l’esecuzione del servizio che ci chiedi (articolo 6, paragrafo 1, lettera b del GDPR, il regolamento europeo sulla privacy).</li>
+        <li><strong>Per proteggere il gioco</strong> da abusi ed errori. La base legale è il nostro legittimo interesse a tenerlo sicuro (articolo 6, paragrafo 1, lettera f del GDPR).</li>
+      </ul>
+      <p>Dare questi dati è una tua scelta, ma senza un nome non puoi entrare in una stanza e senza account non puoi crearla. Non prendiamo decisioni automatiche che ti riguardano e non creiamo profili.</p>
+
+      <h3>Chi ci aiuta a far funzionare il gioco</h3>
+      <ul>
+        <li><strong>Google</strong> (Firebase e Google Fonts): partite, account e carattere dei titoli. <a href="https://firebase.google.com/support/privacy" rel="noopener" target="_blank">Privacy di Firebase</a></li>
+        <li><strong>Netlify</strong>: ospita il sito. <a href="https://www.netlify.com/privacy/" rel="noopener" target="_blank">Privacy di Netlify</a></li>
+        <li><strong>jsDelivr</strong>: fornisce lo strumento che disegna il QR code. <a href="https://www.jsdelivr.com/terms/privacy-policy" rel="noopener" target="_blank">Privacy di jsDelivr</a></li>
+        <li><strong>Wikimedia</strong>: fornisce i suoni, quando vengono usati. <a href="https://foundation.wikimedia.org/wiki/Policy:Privacy_policy" rel="noopener" target="_blank">Privacy di Wikimedia</a></li>
+      </ul>
+      <p>jsDelivr e Wikimedia ricevono solo i dati tecnici del collegamento, non il tuo nome né la tua partita.</p>
+
+      <h3>Dove si trovano i dati</h3>
+      <p>Il database delle partite è a Milano. Gli account sono gestiti da Google anche negli Stati Uniti, e gli altri servizi possono trattare i dati tecnici fuori dall’Unione europea. In questi casi il trasferimento si basa sulle garanzie previste dal GDPR e indicate da ciascun servizio, come il Data Privacy Framework o le clausole contrattuali tipo della Commissione europea.</p>
+
+      <h3>Per quanto tempo li teniamo</h3>
+      <ul>
+        <li><strong>Partite:</strong> vengono cancellate quando chi ha creato la stanza la chiude. Se resta aperta, i dati rimangono finché non viene chiusa o finché non li cancelliamo noi: puoi chiedercelo in qualsiasi momento.</li>
+        <li><strong>Codice anonimo del telefono:</strong> resta finché non lo cancelliamo o finché non ce lo chiedi. Non contiene il tuo nome.</li>
+        <li><strong>Account di chi crea le partite:</strong> finché lo usi o finché non chiedi di eliminarlo.</li>
+        <li><strong>Dati sul telefono:</strong> finché non esci, non cancelli i dati del sito o non togli Lupus dalla schermata Home.</li>
+        <li><strong>Dati tecnici:</strong> per i tempi stabiliti da ciascun servizio.</li>
+      </ul>
+
+      <h3>Se sei minorenne</h3>
+      <p>Usa un soprannome e non scrivere cognome, scuola o altri dati personali. Se hai meno di 14 anni, leggi questa pagina con un genitore. I genitori possono scriverci per far cancellare i dati dei figli.</p>
+
+      <h3>I tuoi diritti</h3>
+      <p>Puoi chiederci di vedere i tuoi dati, averne una copia, correggerli, cancellarli o limitarne l’uso, e puoi opporti al loro utilizzo quando si basa sul nostro legittimo interesse. Scrivi a <a href="mailto:lorenzo.anfora10@gmail.com">lorenzo.anfora10@gmail.com</a>: rispondiamo entro un mese. Per trovare la tua partita potremmo chiederti il nome usato e la stanza.</p>
+      <p>Se pensi che i tuoi dati non siano trattati correttamente, puoi presentare un reclamo al <a href="https://www.garanteprivacy.it/" rel="noopener" target="_blank">Garante per la protezione dei dati personali</a>.</p>
+
+      <h3>Modifiche a questa pagina</h3>
+      <p>Se cambia il modo in cui usiamo i dati, aggiorniamo questa pagina e la data qui sotto.</p>
+      <p class="date">Ultimo aggiornamento: 29 dicembre 2026</p>
+    </div>
+    <button type="button" class="sheet-close" aria-label="Chiudi"></button>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script defer src="./villaggio.js?v=114"></script>
+  <script defer src="./villaggio.js?v=118"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
-  <script defer src="./firebase-config.js?v=114"></script>
-  <script defer src="./sounds.js?v=114"></script>
-  <script defer src="./movimento.js?v=114"></script>
-  <script defer src="./nomi.js?v=114"></script>
-  <script defer src="./app.js?v=114"></script>
+  <script defer src="./firebase-config.js?v=118"></script>
+  <script defer src="./sounds.js?v=118"></script>
+  <script defer src="./movimento.js?v=118"></script>
+  <script defer src="./nomi.js?v=118"></script>
+  <script defer src="./app.js?v=118"></script>
 </body>
 </html>

@@ -101,6 +101,11 @@ body.narrating, body:has(.view:not(.hidden) > :is(.ending:not(.open), .wait-star
 .home-actions { animation: rise 0.9s var(--spring) 0.15s backwards; }
 .home-actions .btn, .home-invite .btn { min-height: 58px; border-radius: 29px; font-size: 1.125rem; }
 .home-actions .btn.ghost, .home-invite .btn.ghost { min-height: 48px; margin-top: 6px; font-size: 1.0625rem; color: var(--cream); }
+/* Discreto, ma con un'area comoda da toccare */
+.privacy-link { display: block; width: max-content; min-height: 44px; margin: 8px auto 0; padding: 0 24px; line-height: 44px; font-size: 0.9375rem; font-weight: 600; font-family: inherit; color: rgba(255, 255, 255, 0.5); border: 0; background: none; cursor: pointer; }
+.privacy-link:active { color: #fff; }
+form .privacy-link { margin: 0 auto -8px; }
+.privacy-link:focus-visible { outline: 3px solid var(--gold); border-radius: 22px; }
 .home-invite { text-align: center; }
 .home-invite .btn.ghost.danger-text { color: var(--red); }
 .home-invite .title { margin-bottom: 20px; }
@@ -752,6 +757,20 @@ body:has(.view:not(.hidden) > :is(.ending:not(.open), .wait-start)) .floating-na
 .dialog::backdrop { background: rgba(2, 4, 22, 0.5); transition: opacity 0.3s; }
 @starting-style { .dialog[open]::backdrop { opacity: 0; } }
 .dialog.closing::backdrop { opacity: 0; }
+/* Privacy: fondo blu pieno, logo e X fermi, scorre solo il testo */
+.privacy { max-height: calc(var(--visible, var(--full)) - max(56px, env(safe-area-inset-top) + 16px)); background: #0f1d45; -webkit-backdrop-filter: none; backdrop-filter: none; text-align: left; }
+.privacy-head { flex: none; padding: 24px 76px 14px; text-align: center; }
+.privacy-head img { display: block; width: auto; height: 68px; margin: 0 auto; }
+.privacy h2 { margin: 12px 0 8px; font-size: 1.75rem; }
+.privacy h2:focus { outline: none; }
+.privacy h3 { margin: 30px 0 8px; color: var(--gold); font-size: 1.1875rem; line-height: 1.25; }
+.privacy :is(p, li) { color: #e6e9fa; line-height: 1.55; }
+.privacy p { margin: 0 0 12px; }
+.privacy ul { margin: 0 0 12px; padding-left: 20px; }
+.privacy li { margin-bottom: 8px; }
+.privacy strong { color: var(--cream); }
+.privacy a { color: var(--gold); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.privacy .date { margin-top: 30px; color: var(--muted); font-size: 0.9375rem; }
 .toast {
   position: fixed;
   left: 50%;
